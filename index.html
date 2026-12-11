@@ -252,7 +252,7 @@
         <div class="action-buttons">
             <button class="btn btn-reset" id="adminToggle" onclick="document.getElementById('adminPanel').open=true" hidden>⚙️ 管理工具</button>
             <button class="btn btn-copy" onclick="copyToClipboard()">📋 複製文字</button>
-            <button class="btn btn-game" onclick="copyGameText()">🎮 複製2H內排程</button>
+            <button class="btn btn-game" onclick="copyGameText()">🎮 複製1H內排程</button>
             <button class="btn btn-discord" onclick="sendToDiscord()">🚀 發送到 Discord</button>
         </div>
     </div>
@@ -564,7 +564,7 @@ function formatListText(list,code=true){
   return text+(code?String.fromCharCode(96).repeat(3):'');
 }
 window.copyToClipboard=()=>navigator.clipboard.writeText(formatListText(getSortedList())).then(()=>say('✅ 已複製')).catch(statusError);
-window.copyGameText=()=>{const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+2*3600000);if(!list.length)return say('未來 2 小時內沒有野王');const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');navigator.clipboard.writeText(text).then(()=>say('✅ '+text)).catch(statusError);};
+window.copyGameText=()=>{const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+3600000);if(!list.length)return say('未來 1 小時內沒有野王');const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');navigator.clipboard.writeText(text).then(()=>say('✅ '+text)).catch(statusError);};
 window.sendToDiscord=async()=>{
   try{if(!canEdit())throw Error('訪客編輯尚未就緒，請確認連線');
     if(!confirm('將目前時間表送到 Discord？不標記身分組。'))return;
