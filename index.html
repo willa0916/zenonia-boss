@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data:;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data:; connect-src 'self' https: wss:;">
     <title>月歸夜 - 打王時間表</title>
     
     <!-- 🌟 網頁 Icon 設定 -->
@@ -14,6 +14,7 @@
     
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
     
     <style>
         /* ================= 基礎與背景設定 ================= */
@@ -224,6 +225,16 @@
             border-color: #ed4245; cursor: not-allowed;
             filter: brightness(0.8);
         }
+    
+        .panel{background:rgba(20,20,28,.87);border:1px solid #686477;border-radius:10px;padding:12px;margin:12px 0}
+        .panel input,.panel select{background:#25252e;color:#fff;border:1px solid #777;border-radius:5px;padding:8px;max-width:100%;box-sizing:border-box}
+        .panel button{margin:3px}.panel summary{cursor:pointer;font-weight:bold}
+        .panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;max-height:300px;overflow:auto}
+        .status-final{border-left-color:#ed4245!important;background:rgba(75,30,30,.8)!important}
+        .status-final .boss-timer{color:#ff7777}.status-active .boss-timer{color:#ff7777}
+        .status-pending{border-left-color:#c39bf7!important}.status-pending .boss-timer{color:#c39bf7}
+        .status-message{font-size:.9rem;margin:6px 0;overflow-wrap:anywhere}
+        @media(max-width:600px){body{padding:10px;background-attachment:scroll}.boss-card{padding:12px;gap:10px}.boss-info{min-width:0;flex-basis:100%;margin:0}.input-group{width:100%;min-width:0;align-items:stretch}.input-row{justify-content:flex-start}.input-row input{flex:1;min-width:100px}.btn{padding:9px 11px}.fortune-container{box-sizing:border-box}.card-scene{max-width:100%;height:390px}#fortune-fab{font-size:.9rem;padding:10px;bottom:10px;right:10px}.tip{padding-bottom:45px}}
     </style>
 </head>
 <body>
@@ -239,23 +250,44 @@
         </div>
 
         <div class="action-buttons">
-            <button class="btn btn-reset" onclick="hardReset()">⚠️ 強制重置</button>
+            <button class="btn btn-reset" id="adminToggle" onclick="document.getElementById('adminPanel').open=true" hidden>⚙️ 管理工具</button>
             <button class="btn btn-copy" onclick="copyToClipboard()">📋 複製文字</button>
             <button class="btn btn-game" onclick="copyGameText()">🎮 複製2H內排程</button>
             <button class="btn btn-discord" onclick="sendToDiscord()">🚀 發送到 Discord</button>
         </div>
     </div>
 
-    <div id="bossList">
+    <div class="panel">
+    <div id="accountState">正在啟用免登入訪客編輯模式…</div>
+    <details id="adminLogin"><summary>管理員登入（一般成員不需要）</summary><div id="loginFields"><input id="email" type="email" placeholder="管理員帳號" autocomplete="username"><input id="password" type="password" placeholder="密碼" autocomplete="current-password"><button class="btn btn-update" onclick="login()">登入</button></div></details>
+    <button id="logout" class="btn btn-update" onclick="logout()" hidden>登出並返回訪客模式</button>
+    <div id="message" class="status-message" role="status"></div>
+    <label>分類 <select id="category" onchange="updateTimers()"><option>全部</option><option>固定王</option><option>一般野王</option><option>鏡像王</option><option>機率王</option></select></label>
+    <label> <input id="search" placeholder="搜尋王名或地點" oninput="updateTimers()"></label>
+    <div id="maintenanceBanner"></div><div id="healthBanner"></div>
+</div>
+<details class="panel" id="adminPanel" hidden><summary>管理工具（僅管理員）</summary>
+    <button class="btn btn-update" onclick="migrate()">首次移轉舊資料</button>
+    <button class="btn btn-copy" onclick="backup()">下載資料備份</button>
+    <label>還原備份 <input id="restoreFile" type="file" accept=".json,application/json"></label><button class="btn btn-reset" onclick="restore()">還原（需確認）</button>
+    <button class="btn btn-reset" onclick="hardReset()">清空非固定王計時（需確認）</button>
+    <hr><strong>伺服器維護（台灣時間）</strong><br>
+    <label>開始 <input id="maintStart" type="datetime-local"></label><label>結束 <input id="maintEnd" type="datetime-local"></label>
+    <input id="maintReason" maxlength="100" placeholder="維護原因"><button class="btn btn-update" onclick="addMaintenance()">新增維護</button>
+    <div id="maintenanceList"></div>
+</details>
+<details class="panel" id="historyPanel"><summary>擊殺／翹班／通知歷史</summary>
+    <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
+    <pre id="historyText">點擊更新查看。</pre>
+</details>
+<div id="bossList">
         <div style="text-align:center; padding: 50px; color: #aaa; text-shadow: 1px 1px 2px black;">
             正在進入月歸夜的殿堂，載入資料中...
         </div>
     </div>
 
     <div class="tip">
-        <strong>v37.5 翹班追蹤版：</strong><br>
-        機率王新增「💨 翹班」一鍵順延功能與連翹次數標記，時間到自動顯示防誤觸！
-    </div>
+        <strong>v2.1 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
 </div>
 
 <!-- ================= 今日運勢功能 (HTML) ================= -->
@@ -301,447 +333,247 @@ const firebaseConfig = {
     appId: "1:325794018538:web:3fa748f4f541f227579393"
 };
 
-const DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1567478520568094881/J9XO-QUWFmmGBO2VFGmY3T3dei44NWPA7KkaC2ZVaNlHPOunkf2MTg4_vOTnlI6rIQVl";
-
-window.onerror = function(msg, url, line, col, error) {
-    const box = document.getElementById('rescue-console');
-    box.style.display = 'block';
-    box.innerHTML = `<h3>🚨 程式發生錯誤</h3><p>${msg}</p><p>位置: Line ${line}</p>`;
-    return false;
-};
-
-let db;
-try {
-    firebase.initializeApp(firebaseConfig);
-    db = firebase.database();
-} catch (e) {
-    window.onerror(e.message, "", 0);
-}
-
-const connectedRef = firebase.database().ref(".info/connected");
-connectedRef.on("value", (snap) => {
-    const el = document.getElementById('conn-status');
-    if (snap.val() === true) {
-        el.className = "status-dot online";
-    } else {
-        el.className = "status-dot offline";
-    }
-});
-
-const rawData = [
-    { name: "埃奇納德(25)", cd: 24, type: "fixed", loc: "瑪魯森林", fixTime: "12:00" },
-    { name: "斯吉拉(30)", cd: 24, type: "fixed", loc: "雲之高原", fixTime: "14:00" },
-    { name: "蜥蜴人國王(35)", cd: 24, type: "fixed", loc: "艾拉溫溪谷", fixTime: "16:00" },
-    { name: "亞爾貢(40)", cd: 24, type: "fixed", loc: "火紅荒野", fixTime: "18:00" },
-    { name: "博卡頓(45)", cd: 24, type: "fixed", loc: "業報3F", fixTime: "20:00" },
-    { name: "泰米爾(48)", cd: 24, type: "fixed", loc: "尼夫萊爾城", fixTime: "22:00" },
+const RAW_BOSSES = [
+    { id: 1, name: "埃奇納德(25)", cd: 24, type: "fixed", loc: "瑪魯森林", fixTime: "12:00" },
+    { id: 2, name: "斯吉拉(30)", cd: 24, type: "fixed", loc: "雲之高原", fixTime: "14:00" },
+    { id: 3, name: "蜥蜴人國王(35)", cd: 24, type: "fixed", loc: "艾拉溫溪谷", fixTime: "16:00" },
+    { id: 4, name: "亞爾貢(40)", cd: 24, type: "fixed", loc: "火紅荒野", fixTime: "18:00" },
+    { id: 5, name: "博卡頓(45)", cd: 24, type: "fixed", loc: "業報3F", fixTime: "20:00" },
+    { id: 6, name: "泰米爾(48)", cd: 24, type: "fixed", loc: "尼夫萊爾城", fixTime: "22:00" },
     
-    { name: "武庫拉(50)", cd: 9, type: "cd", loc: "倒轉艾拉溫溪谷", initTime: "1/8 12:00" },
-    { name: "格里貢(55)", cd: 8, type: "cd", loc: "倒轉火紅荒野", initTime: "1/8 12:00" },
-    { name: "帕提洛斯(60)", cd: 4, type: "cd", loc: "倒轉卡納克峽谷", initTime: "1/8 12:00" },
-    { name: "EZ-09(62)", cd: 8, type: "cd", loc: "倒轉古代遺跡", initTime: "1/8 12:00" },
-    { name: "布萊登(63)", cd: 12, type: "cd", loc: "業報6F", initTime: "1/8 12:00" },
-    { name: "普魯特(65)", cd: 4, type: "cd", loc: "地獄3F", initTime: "1/8 12:00" },
-    { name: "哈尼文(68)", cd: 12, type: "cd", loc: "瑪勒薩海岸", initTime: "1/8 12:00" },
-    { name: "維瑟斯(72)", cd: 6, type: "cd", loc: "拉米斯森林", initTime: "1/8 12:00" },
-    { name: "佩爾(77)", cd: 16, type: "cd", loc: "罪惡3F", initTime: "1/8 12:00" },
-    { name: "亞拉金(78)", cd: 16, type: "cd", loc: "雷歐城", initTime: "1/8 12:00" }, 
-    { name: "卡威因(85)", cd: 16, type: "cd", loc: "恥辱的神廟", initTime: "1/8 12:00" },
+    { id: 7, name: "武庫拉(50)", cd: 9, type: "cd", loc: "倒轉艾拉溫溪谷", initTime: "1/8 12:00" },
+    { id: 8, name: "格里貢(55)", cd: 8, type: "cd", loc: "倒轉火紅荒野", initTime: "1/8 12:00" },
+    { id: 9, name: "帕提洛斯(60)", cd: 4, type: "cd", loc: "倒轉卡納克峽谷", initTime: "1/8 12:00" },
+    { id: 10, name: "EZ-09(62)", cd: 8, type: "cd", loc: "倒轉古代遺跡", initTime: "1/8 12:00" },
+    { id: 11, name: "布萊登(63)", cd: 12, type: "cd", loc: "業報6F", initTime: "1/8 12:00" },
+    { id: 12, name: "普魯特(65)", cd: 4, type: "cd", loc: "地獄3F", initTime: "1/8 12:00" },
+    { id: 13, name: "哈尼文(68)", cd: 12, type: "cd", loc: "瑪勒薩海岸", initTime: "1/8 12:00" },
+    { id: 14, name: "維瑟斯(72)", cd: 6, type: "cd", loc: "拉米斯森林", initTime: "1/8 12:00" },
+    { id: 15, name: "佩爾(77)", cd: 16, type: "cd", loc: "罪惡3F", initTime: "1/8 12:00" },
+    { id: 16, name: "亞拉金(78)", cd: 16, type: "cd", loc: "雷歐城", initTime: "1/8 12:00" }, 
+    { id: 17, name: "卡威因(85)", cd: 16, type: "cd", loc: "恥辱的神廟", initTime: "1/8 12:00" },
     
-    { name: "厄瑞玻斯(87) [50%機率]", cd: 8, type: "cd", loc: "德瓦森林", initTime: "1/8 12:00" },
-    { name: "厄瑞玻斯(鏡像)(87) [50%機率]", cd: 8, type: "cd", loc: "德瓦森林(鏡像)", initTime: "1/8 12:00" },
-    { name: "拉頓的幻影(90)", cd: 32, type: "cd", loc: "海市蜃樓頂層", initTime: "1/8 12:00" },
-    { name: "雷斯(94) [50%機率]", cd: 8, type: "cd", loc: "比帕提山脈", initTime: "1/8 12:00" },
-    { name: "雷斯(鏡像)(94) [50%機率]", cd: 8, type: "cd", loc: "比帕提山脈(鏡像)", initTime: "1/8 12:00" },
-    { name: "希歐多爾(104) [50%機率]", cd: 8, type: "cd", loc: "拉卡廢墟", initTime: "1/8 12:00" },
-    { name: "希歐多爾(鏡像)(104) [50%機率]", cd: 8, type: "cd", loc: "拉卡廢墟(鏡像)", initTime: "1/8 12:00" },
-    { name: "索尼安(112) [50%機率]", cd: 8, type: "cd", loc: "巴普勒", initTime: "1/8 12:00" },
-    { name: "索尼安(鏡像)(112) [50%機率]", cd: 8, type: "cd", loc: "巴普勒(鏡像)", initTime: "1/8 12:00" },
-    { name: "異色的哈尼文(130) [50%機率]", cd: 560/60, type: "cd", loc: "巴普勒", initTime: "1/8 12:00" },
-    { name: "異色的哈尼文(鏡像)(130) [50%機率]", cd: 560/60, type: "cd", loc: "巴普勒(鏡像)", initTime: "1/8 12:00" }
+    { id: 18, name: "厄瑞玻斯(87) [50%機率]", cd: 8, type: "cd", loc: "德瓦森林", initTime: "1/8 12:00" },
+    { id: 19, name: "厄瑞玻斯(鏡像)(87) [50%機率]", cd: 8, type: "cd", loc: "德瓦森林(鏡像)", initTime: "1/8 12:00" },
+    { id: 20, name: "拉頓的幻影(90)", cd: 32, type: "cd", loc: "海市蜃樓頂層", initTime: "1/8 12:00" },
+    { id: 21, name: "雷斯(94) [50%機率]", cd: 8, type: "cd", loc: "比帕提山脈", initTime: "1/8 12:00" },
+    { id: 22, name: "雷斯(鏡像)(94) [50%機率]", cd: 8, type: "cd", loc: "比帕提山脈(鏡像)", initTime: "1/8 12:00" },
+    { id: 23, name: "希歐多爾(104) [50%機率]", cd: 8, type: "cd", loc: "拉卡廢墟", initTime: "1/8 12:00" },
+    { id: 24, name: "希歐多爾(鏡像)(104) [50%機率]", cd: 8, type: "cd", loc: "拉卡廢墟(鏡像)", initTime: "1/8 12:00" },
+    { id: 25, name: "索尼安(112) [50%機率]", cd: 8, type: "cd", loc: "巴普勒", initTime: "1/8 12:00" },
+    { id: 26, name: "索尼安(鏡像)(112) [50%機率]", cd: 8, type: "cd", loc: "巴普勒(鏡像)", initTime: "1/8 12:00" },
+    { id: 27, name: "異色的哈尼文(130) [50%機率]", cd: 560/60, type: "cd", loc: "巴普勒", initTime: "1/8 12:00" },
+    { id: 28, name: "異色的哈尼文(鏡像)(130) [50%機率]", cd: 560/60, type: "cd", loc: "巴普勒(鏡像)", initTime: "1/8 12:00" }
 ];
-
-let bosses = [];
-
-function parseInitTime(str) {
-    if(!str) return null;
-    try {
-        const now = new Date();
-        let year = now.getFullYear();
-        let month = now.getMonth();
-        let day = now.getDate();
-        let dPart = "", tPart = str;
-        if(str.includes(' ')) { const sp = str.split(' '); dPart = sp[0]; tPart = sp[1]; }
-        if(dPart && dPart.includes('/')) { const dp = dPart.split('/'); month = parseInt(dp[0]) - 1; day = parseInt(dp[1]); }
-        const tp = tPart.split(':');
-        return new Date(year, month, day, parseInt(tp[0]), parseInt(tp[1]), 0).getTime();
-    } catch(e) { return null; }
+const MIN=60000, DAY=86400000, TZ=8*3600000;
+function fixedSpawn(fixTime, now) {
+  const [h,m]=fixTime.split(':').map(Number);
+  const today=Math.floor((now+TZ)/DAY)*DAY-TZ;
+  const target=today+(h*60+m)*MIN;
+  return now>target+MIN?target+DAY:target;
 }
+function category(b){return b.type==='fixed'?'固定王':b.name.includes('鏡像')?'鏡像王':b.name.includes('機率')?'機率王':'一般野王';}
+function stageFor(t,now){const d=t-now;return d>=-MIN&&d<=MIN?'final':d>MIN&&d<=5*MIN?'pre':null;}
+function validTime(t){return Number.isSafeInteger(t)&&t>=0&&t<4102444800000;}
+function isMaintained(windows,t){return Object.values(windows||{}).some(w=>w&&w.start<=t&&t<w.end);}
 
-function init() {
-    db.ref('bosses').on('value', (snapshot) => {
-        const val = snapshot.val();
-        if (val) {
-            bosses = val.filter(b => b != null);
-            fixAndMergeData();
-        } else {
-            loadDefaults();
-        }
-        recalcFixedBosses();
-        renderStaticList();
-        updateTimers();
-    }, (error) => {
-        window.onerror("讀取資料失敗: " + error.message, "", 0);
-    });
-
-    setInterval(() => {
-        recalcFixedBosses();
-        updateTimers();
-    }, 1000);
+firebase.initializeApp(firebaseConfig);
+const db=firebase.database(), auth=firebase.auth(), root=db.ref('bossV2');
+let role='', records={}, windows={}, offset=0, connected=false, loaded=false, bosses=[];
+const $=id=>document.getElementById(id), now=()=>Date.now()+offset;
+const say=t=>$('message').textContent=t;
+const canEdit=()=>connected&&loaded&&['admin','editor','guest'].includes(role);
+const canAdmin=()=>connected&&role==='admin';
+function fmt(t,short=false){if(!t)return '未設定';const s=new Date(t+TZ).toISOString();return short?s.slice(11,16):s.slice(5,10).replace('-','/')+' '+s.slice(11,16);}
+function parseTaipei(s){const m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);if(!m)return NaN;const t=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])-TZ;return new Date(t+TZ).toISOString().slice(0,16)===s.replace(' ','T')?t:NaN;}
+function statusError(e){say('操作失敗：'+(e.message||e));}
+window.login=async()=>{try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);$('password').value='';}catch(e){statusError(e);}};
+window.logout=()=>auth.signOut();
+auth.onAuthStateChanged(user=>{
+  role=''; refreshRole();
+  if(window.roleRef){window.roleRef.off();window.roleRef=null;}
+  if(!user){
+    auth.signInAnonymously().catch(e=>{if(!auth.currentUser){say('訪客編輯啟用失敗，請管理員確認 Firebase Anonymous 登入已啟用。');console.error(e.code);}});
+    return;
+  }
+  if(user.isAnonymous){role='guest';refreshRole();return;}
+  window.roleRef=db.ref('bossAccess/'+user.uid);window.roleRef.on('value',s=>{if(auth.currentUser?.uid!==user.uid)return;role=s.val()||'';refreshRole();},statusError);
+});
+function refreshRole(){
+  $('accountState').textContent=role==='guest'?'訪客模式：免登入，可更新王表、翹班及發送時間表':role==='admin'?'已登入：管理員':role==='editor'?'已登入：編輯者':auth.currentUser?'唯讀使用者':'正在啟用免登入訪客編輯模式…';
+  $('adminLogin').hidden=!!auth.currentUser&&!auth.currentUser.isAnonymous;$('logout').hidden=!auth.currentUser||auth.currentUser.isAnonymous;
+  $('adminPanel').hidden=role!=='admin';$('adminToggle').hidden=role!=='admin';
+  updateTimers();
 }
-
-function fixAndMergeData() {
-    let needsSave = false;
-    let maxId = -1;
-    let idSet = new Set();
-    
-    bosses.forEach(b => {
-        if (b.id !== undefined && b.id !== null) {
-            maxId = Math.max(maxId, b.id);
-        }
-    });
-    
-    bosses.forEach(b => {
-        if (b.id === undefined || b.id === null || idSet.has(b.id)) {
-            maxId++;
-            b.id = maxId;
-            needsSave = true;
-        } else {
-            idSet.add(b.id);
-        }
-    });
-    
-    rawData.forEach(newBoss => {
-        const exists = bosses.find(b => b.name === newBoss.name);
-        if (!exists) {
-            maxId++;
-            bosses.push({ ...newBoss, id: maxId, nextSpawn: newBoss.type === 'fixed' ? null : parseInitTime(newBoss.initTime), skipCount: 0 });
-            needsSave = true;
-        } else {
-            if (exists.cd !== newBoss.cd || exists.loc !== newBoss.loc) {
-                exists.cd = newBoss.cd;
-                exists.loc = newBoss.loc;
-                needsSave = true;
-            }
-        }
-    });
-    
-    if (needsSave) {
-        saveData();
+function init(){
+  renderCards();
+  db.ref('.info/serverTimeOffset').on('value',s=>offset=Number(s.val())||0);
+  db.ref('.info/connected').on('value',s=>{connected=s.val()===true;$('conn-status').className='status-dot '+(connected?'online':'offline');updateTimers();});
+  root.child('records').on('value',s=>{records=s.val()||{};loaded=RAW_BOSSES.every(b=>records[b.id]);if(!loaded)say('尚未完成資料移轉；管理員請先執行首次移轉。');else if($('message').textContent.startsWith('尚未完成'))say('資料已同步。');updateTimers();},statusError);
+  root.child('maintenance').on('value',s=>{windows=s.val()||{};renderMaintenance();updateTimers();},statusError);
+  root.child('health/scan').on('value',s=>{window.lastScan=s.val();updateTimers();},()=>{});
+  root.child('health/monitor').on('value',s=>{window.lastMonitor=s.val();updateTimers();},()=>{});
+  setInterval(updateTimers,1000);
+}
+function renderCards(){
+  const list=$('bossList');list.innerHTML='';order='';
+  for(const b of RAW_BOSSES){
+    const div=document.createElement('div');div.id='card-'+b.id;div.className='boss-card';
+    div.innerHTML='<div class="boss-info"><div class="boss-top-row"><div class="boss-name"></div><div class="boss-meta"></div><div class="boss-skip-tag" id="skip-'+b.id+'" hidden></div></div><div class="boss-loc"></div><div id="timer-'+b.id+'" class="boss-timer"></div><div id="predict-'+b.id+'" class="boss-predict"></div></div><div class="input-group"></div>';
+    div.querySelector('.boss-name').textContent=b.name;div.querySelector('.boss-meta').textContent=b.type==='fixed'?'固定 '+b.fixTime:b.name.includes('拉頓')?'CD 1天8小時':b.name.includes('異色')?'CD 9小時20分':'CD '+b.cd+'h';
+    div.querySelector('.boss-loc').textContent='📍 '+b.loc+' · '+category(b);
+    const group=div.querySelector('.input-group');
+    if(b.type==='fixed')group.innerHTML='<div class="auto-tag">🔄 自動循環</div>';
+    else {
+      group.innerHTML='<div class="input-row"><input type="text" id="in-'+b.id+'" placeholder="選擇擊殺時間"><button class="btn btn-update" id="update-'+b.id+'" onclick="update('+b.id+')">更新擊殺時間</button>'+(b.name.includes('機率')?'<button class="btn btn-skip" id="skip-btn-'+b.id+'" onclick="skipBoss('+b.id+')">💨 翹班</button>':'')+'</div>';
     }
+    list.append(div);
+    if(b.type!=='fixed')flatpickr($('in-'+b.id),{enableTime:true,dateFormat:'Y-m-d H:i',time_24hr:true,locale:'zh_tw',minuteIncrement:1,disableMobile:true,onOpen:()=>{const el=$('in-'+b.id);if(!el.value)el._flatpickr.setDate(new Date(now()+TZ).toISOString().slice(0,16).replace('T',' '),false,'Y-m-d H:i');el.dataset.rev=String(records[b.id]?.rev??-1);},onChange:()=>{const el=$('in-'+b.id);if(!el.dataset.rev)el.dataset.rev=String(records[b.id]?.rev??-1);}});
+  }
 }
-
-function loadDefaults() {
-    bosses = rawData.map((b, idx) => ({ ...b, id: idx, nextSpawn: b.type === 'fixed' ? null : parseInitTime(b.initTime), skipCount: 0 }));
-    saveData();
+function getSortedList(){
+  const t=now();
+  return RAW_BOSSES.map(b=>({...b,...(records[b.id]||{}),nextSpawn:b.type==='fixed'?fixedSpawn(b.fixTime,t):Number(records[b.id]?.nextSpawn)||0})).sort((a,b)=>(a.nextSpawn||Infinity)-(b.nextSpawn||Infinity)||a.id-b.id);
 }
-
-function recalcFixedBosses() {
-    const now = new Date();
-    bosses.forEach(boss => {
-        if (boss.type === 'fixed' && boss.fixTime) {
-            const [fh, fm] = boss.fixTime.split(':').map(Number);
-            let target = new Date();
-            target.setHours(fh, fm, 0, 0);
-            if (now.getTime() > target.getTime()) target.setDate(target.getDate() + 1);
-            boss.nextSpawn = target.getTime();
-        }
-    });
-}
-
-function getCdDisplay(boss) {
-    if (boss.type === 'fixed') return '固定 ' + boss.fixTime;
-    if (boss.name.includes('拉頓')) return 'CD 1天8小時';
-    if (boss.name.includes('異色')) return 'CD 9小時20分';
-    return `CD:${boss.cd}h`;
-}
-
-function renderStaticList() {
-    const list = document.getElementById('bossList');
-    if(!list) return;
-
-    const sorted = [...bosses].sort((a,b) => {
-        if(!a.nextSpawn) return 1;
-        if(!b.nextSpawn) return -1;
-        return a.nextSpawn - b.nextSpawn;
-    });
-
-    let html = "";
-    sorted.forEach(boss => {
-        let inputHtml = "";
-        const isProbBoss = boss.name.includes('機率');
-        const skipTagHtml = (boss.skipCount && boss.skipCount > 0) 
-            ? `<div class="boss-skip-tag">💨 連翹 ${boss.skipCount} 次</div>` 
-            : "";
-
-        if (boss.type === 'fixed') {
-            inputHtml = `<div class="auto-tag">🔄 自動循環</div>`;
-        } else {
-            const skipBtnHtml = isProbBoss 
-                ? `<button id="skip-btn-${boss.id}" class="btn btn-skip" style="display: none;" onclick="skipBoss(${boss.id})">💨 翹班</button>` 
-                : "";
-            inputHtml = `
-                <div class="input-row">
-                    <input type="text" id="in-${boss.id}" class="datepicker" placeholder="點擊選擇時間">
-                    <button class="btn btn-update" onclick="update(${boss.id})">更新擊殺時間</button>
-                    ${skipBtnHtml}
-                </div>`;
-        }
-
-        html += `
-            <div id="card-${boss.id}" class="boss-card">
-                <div class="boss-info">
-                    <div class="boss-top-row">
-                        <div class="boss-name">${boss.name}</div>
-                        <div class="boss-meta">${getCdDisplay(boss)}</div>
-                        ${skipTagHtml}
-                    </div>
-                    <div class="boss-loc">📍 ${boss.loc}</div>
-                    <div id="timer-${boss.id}" class="boss-timer">-- : --</div>
-                    <div id="predict-${boss.id}" class="boss-predict">出現時間: ---</div>
-                </div>
-                <div class="input-group">${inputHtml}</div>
-            </div>`;
-    });
-    list.innerHTML = html;
-
-    flatpickr(".datepicker", {
-        enableTime: true, dateFormat: "Y-m-d H:i", time_24hr: true,
-        locale: "zh_tw", minuteIncrement: 1, disableMobile: "true"
-    });
-    
-    updateTimers();
-}
-
-function updateTimers() {
-    const now = new Date().getTime();
-    bosses.forEach(boss => {
-        const cardEl = document.getElementById(`card-${boss.id}`);
-        const timerEl = document.getElementById(`timer-${boss.id}`);
-        const predictEl = document.getElementById(`predict-${boss.id}`);
-        const skipBtnEl = document.getElementById(`skip-btn-${boss.id}`);
-        if (!cardEl || !timerEl) return;
-
-        let statusClass = "status-cd"; 
-        let timerText = "-- : --";
-        let predictText = "---";
-        let isHighlight = false;
-        let showSkipBtn = false;
-
-        if (boss.nextSpawn) {
-            const diff = boss.nextSpawn - now;
-            const d = new Date(boss.nextSpawn);
-            predictText = `出現時間: ${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-
-            if (diff <= 0) {
-                statusClass = "status-active"; timerText = "🔥 已出現"; isHighlight = true;
-                showSkipBtn = true;
-            } else {
-                const hh = Math.floor(diff / 3600000);
-                const mm = Math.floor((diff % 3600000) / 60000);
-                const ss = Math.floor((diff % 60000) / 1000);
-                timerText = `倒數 ${hh}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;
-                if (diff < 600000) { statusClass = "status-soon"; isHighlight = true; } 
-                else if (boss.type === 'fixed') { statusClass = "status-fixed"; }
-            }
-        }
-
-        timerEl.innerText = timerText;
-        predictEl.innerText = predictText;
-        
-        if (skipBtnEl) {
-            skipBtnEl.style.display = showSkipBtn ? "inline-block" : "none";
-        }
-        
-        cardEl.classList.remove('status-active', 'status-soon', 'status-cd', 'status-fixed');
-        if (statusClass) cardEl.classList.add(statusClass);
-        if (isHighlight) timerEl.classList.add('highlight-text'); else timerEl.classList.remove('highlight-text');
-    });
-}
-
-function saveData() { db.ref('bosses').set(bosses).catch(e => alert("同步失敗：" + e.message)); }
-
-window.update = function(id) {
-    const input = document.getElementById(`in-${id}`);
-    if(!input || !input.value) return alert("請先點擊選擇擊殺時間，再按下更新！");
-    
-    const safeDateStr = input.value.replace(/-/g, '/');
-    const killTime = new Date(safeDateStr).getTime();
-    if(isNaN(killTime)) return alert("時間格式錯誤");
-    
-    const bossIndex = bosses.findIndex(b => b.id === id);
-    if (bossIndex === -1) {
-        alert("系統錯誤：找不到該首領，請重整網頁！");
-        return;
+let order='';
+function updateTimers(){
+  if(!$('bossList'))return;
+  const t=now(), cat=$('category').value,q=$('search').value.trim().toLowerCase();
+  bosses=getSortedList();const key=bosses.map(b=>b.id).join(',');
+  if(key!==order){for(const b of bosses){const card=$('card-'+b.id);if(card)$('bossList').append(card);}order=key;}
+  for(const b of bosses){
+    const card=$('card-'+b.id);if(!card)continue;
+    card.hidden=(cat!=='全部'&&category(b)!==cat)||!(b.name+' '+b.loc).toLowerCase().includes(q);
+    card.style.display=card.hidden?'none':'';
+    let cls='status-cd',txt='未設定',diff=b.nextSpawn-t;
+    const prob=b.name.includes('機率');
+    if(b.nextSpawn){
+      if(diff<=0){cls=prob?'status-pending':'status-active';txt=prob?'❔ 待確認是否出現':'🔥 已到重生時間';}
+      else{const sec=Math.ceil(diff/1000);txt='倒數 '+Math.floor(sec/3600)+':'+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');cls=diff<=MIN?'status-final':diff<=5*MIN?'status-soon':b.type==='fixed'?'status-fixed':'status-cd';}
     }
-    
-    const boss = bosses[bossIndex];
-
-    if (boss.type === 'cd') {
-        const addMin = Math.round(boss.cd * 60); 
-        let nextTime = new Date(killTime);
-        nextTime.setMinutes(nextTime.getMinutes() + addMin);
-        boss.nextSpawn = nextTime.getTime();
-        boss.skipCount = 0; // 正常擊殺後，連翹次數歸零
-        
-        input.value = "處理中..."; 
-        saveData();
+    if(isMaintained(windows,t)||b.nextSpawn&&isMaintained(windows,b.nextSpawn))txt+=' · 維護';
+    card.className='boss-card '+cls;
+    $('timer-'+b.id).textContent=txt;$('predict-'+b.id).textContent='預計出現：'+fmt(b.nextSpawn);
+    const tag=$('skip-'+b.id);tag.hidden=!b.skipCount;tag.style.display=b.skipCount?'':'none';tag.textContent='💨 連翹 '+(b.skipCount||0)+' 次';
+    if(b.type!=='fixed'){
+      $('update-'+b.id).disabled=!canEdit();$('in-'+b.id).disabled=!canEdit();
+      const skip=$('skip-btn-'+b.id);if(skip){skip.style.display=b.nextSpawn&&diff<=0?'':'none';skip.disabled=!canEdit();}
     }
+  }
+  const upcoming=Object.values(windows).filter(w=>w.end>t).sort((a,b)=>a.start-b.start)[0];
+  $('maintenanceBanner').textContent=isMaintained(windows,t)?'🛠 維護中：自動通知暫停。':upcoming?'🛠 下次維護：'+fmt(upcoming.start)+' ～ '+fmt(upcoming.end)+' '+upcoming.reason:'';
+  const scan=window.lastScan, mon=window.lastMonitor;
+  $('healthBanner').textContent=!scan?'通知系統：尚無心跳':t-scan.at>180000||!scan.ok?'⚠️ 通知系統異常／逾時':!scan.enabled?'🧪 測試模式：正式通知未啟用':'🟢 最近掃描 '+fmt(scan.at)+'；監控 '+(mon&&t-mon.at<900000&&mon.ok?'正常':'待確認');
+}
+function requireAdmin(){if(!canAdmin())throw Error('需要在線的管理員權限');}
+function cleanRecord(r){if(!r||!validTime(r.nextSpawn)||!Number.isSafeInteger(r.skipCount)||r.skipCount<0||r.skipCount>100000)throw Error('備份或舊資料格式錯誤');return {nextSpawn:r.nextSpawn,skipCount:r.skipCount};}
+function historyEntry(old,action,next,kill=0){
+  const history={...(old.history||{})};const key=root.push().key;history[key]={at:Math.floor(now()),uid:auth.currentUser.uid,action,from:old.nextSpawn||0,to:next.nextSpawn,kill};
+  const keys=Object.keys(history).sort();for(const k of keys.slice(0,-50))delete history[k];return history;
+}
+async function changeBoss(id,expected,action,calc,kill=0){
+  if(!canEdit())throw Error('訪客編輯尚未就緒，請確認連線');
+  const ref=root.child('records/'+id);
+  const result=await ref.transaction(old=>{
+    if(!old||old.rev!==expected)return;
+    const next=calc(old);if(!next)return;
+    return {...next,rev:old.rev+1,history:historyEntry(old,action,next,kill)};
+  },undefined,false);
+  if(!result.committed)throw Error('資料已被其他成員更新，請重新選擇時間再試。');
+  say('✅ 已同步');
+}
+window.update=async id=>{
+  try{
+    const b=RAW_BOSSES.find(x=>x.id===id),el=$('in-'+id),kill=parseTaipei(el.value);
+    if(!b||b.type==='fixed'||!validTime(kill)||kill===0||kill>now()+MIN)throw Error('請輸入正確的台灣擊殺時間（不可在未來）');
+    await changeBoss(id,Number(el.dataset.rev??records[id].rev),'擊殺',()=>({nextSpawn:kill+Math.round(b.cd*60)*MIN,skipCount:0}),kill);
+    el._flatpickr.clear();delete el.dataset.rev;
+  }catch(e){statusError(e);}
 };
-
-// 【新增】機率王翹班順延功能 (以原定出現時間 + CD 計算，並累加連翹次數)
-window.skipBoss = function(id) {
-    const bossIndex = bosses.findIndex(b => b.id === id);
-    if (bossIndex === -1) {
-        alert("系統錯誤：找不到該首領，請重整網頁！");
-        return;
-    }
-
-    const boss = bosses[bossIndex];
-    if (!boss.nextSpawn) {
-        alert("尚無原定出現時間，請先手動設定一次擊殺時間。");
-        return;
-    }
-
-    const addMin = Math.round(boss.cd * 60);
-    const nextTime = new Date(boss.nextSpawn);
-    nextTime.setMinutes(nextTime.getMinutes() + addMin);
-
-    const nextStr = `${nextTime.getMonth()+1}/${nextTime.getDate()} ${String(nextTime.getHours()).padStart(2,'0')}:${String(nextTime.getMinutes()).padStart(2,'0')}`;
-    const cdText = boss.name.includes('異色') ? '9小時20分' : `${boss.cd}小時`;
-
-    if (confirm(`確定【${boss.name}】這次翹班沒出嗎？\n\n系統將以原定時間順延 ${cdText}，\n下次預計出現時間：${nextStr}`)) {
-        boss.nextSpawn = nextTime.getTime();
-        boss.skipCount = (boss.skipCount || 0) + 1;
-        saveData();
-    }
+window.skipBoss=async id=>{
+  try{
+    const b=RAW_BOSSES.find(x=>x.id===id),old=records[id];
+    if(!b?.name.includes('機率')||!old?.nextSpawn||old.nextSpawn>now())throw Error('此王尚未到確認時間');
+    const next=old.nextSpawn+Math.round(b.cd*60)*MIN;
+    if(!confirm(b.name+' 確定翹班？下次時間 '+fmt(next)))return;
+    await changeBoss(id,old.rev,'翹班',o=>({nextSpawn:o.nextSpawn+Math.round(b.cd*60)*MIN,skipCount:o.skipCount+1}));
+  }catch(e){statusError(e);}
 };
-
-window.hardReset = function() { if(confirm("確定要重置「雲端」所有數據回預設值嗎？這會影響所有人！")) loadDefaults(); };
-
-// 原本的詳細版複製文字
-window.copyToClipboard = function() {
-    const text = formatListText(getSortedList());
-    navigator.clipboard.writeText(text).then(()=>alert("已複製文字！")).catch(()=>alert("複製失敗"));
+window.migrate=async()=>{
+  try{requireAdmin();if(!confirm('確認首次移轉？舊資料將保留，既有新版資料不會覆寫。'))return;
+    const old=(await db.ref('bosses').once('value')).val();if(!old)throw Error('找不到原有 bosses 資料；請先確認備份及資料庫路徑');
+    const values=Object.values(old).filter(Boolean),names=new Set(RAW_BOSSES.map(b=>b.name));
+    if(values.some(b=>!names.has(b.name))||new Set(values.map(b=>b.name)).size!==values.length)throw Error('舊資料含未知或重複王名，停止移轉以避免遺失');
+    const data={};for(const b of RAW_BOSSES){const v=values.find(x=>x.name===b.name);data[b.id]={...cleanRecord({nextSpawn:b.type==='fixed'?0:v?.nextSpawn||0,skipCount:b.type==='fixed'?0:v?.skipCount||0}),rev:0};}
+    const res=await root.child('records').transaction(cur=>cur===null?data:undefined);
+    if(!res.committed)throw Error('新版已有資料，未覆寫');say('✅ 首次移轉成功：28 隻王');
+  }catch(e){statusError(e);}
 };
-
-// 遊戲內專用的簡約版複製文字 (抓取未來 2 小時，排除固定王，鏡像標記 m，雙斜線分隔)
-window.copyGameText = function() {
-    const now = new Date().getTime();
-    const twoHoursLater = now + (2 * 60 * 60 * 1000);
-    
-    // 過濾出尚未出現，在未來 2 小時內會出現，且【排除固定時間王】 (b.type !== 'fixed')
-    const upcomingBosses = bosses.filter(b => b.nextSpawn && b.nextSpawn > now && b.nextSpawn <= twoHoursLater && b.type !== 'fixed')
-                                 .sort((a, b) => a.nextSpawn - b.nextSpawn);
-    
-    if (upcomingBosses.length === 0) {
-        alert("未來 2 小時內沒有預計出現的野外 BOSS (不含固定王)。");
-        return;
-    }
-
-    // 抽出時間與等級並組裝
-    const items = upcomingBosses.map(b => {
-        const d = new Date(b.nextSpawn);
-        const tStr = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-        
-        // 利用正規表達式抓出掛號內的數字 (例如: (50) -> 50)
-        const match = b.name.match(/\((\d+)\)/);
-        let lvStr = b.name;
-        
-        if (match) {
-            lvStr = `Lv${match[1]}`;
-            // 如果名稱內包含鏡像，則在等級後方補上小寫 m
-            if (b.name.includes('鏡像')) {
-                lvStr += 'm';
-            }
-        }
-        
-        return `${tStr}-${lvStr}`;
-    });
-
-    const text = `［稍後Boss］${items.join(' // ')}`;
-    
-    navigator.clipboard.writeText(text)
-        .then(() => alert("已複製遊戲頻道專用文字！\n\n" + text))
-        .catch(() => alert("複製失敗"));
+window.backup=async()=>{
+  try{requireAdmin();const snap=(await root.once('value')).val();if(!snap?.records)throw Error('沒有資料');
+    const data={version:2,at:now(),records:snap.records,maintenance:snap.maintenance||{}};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='boss-backup-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){statusError(e);}
 };
-
-window.sendToDiscord = function() {
-    const url = DISCORD_WEBHOOK_URL; 
-    
-    const sortedList = getSortedList();
-    const now = new Date().getTime();
-    
-    let topBossStatus = "";
-    if (sortedList.length > 0) {
-        const topBoss = sortedList[0];
-        const diff = topBoss.nextSpawn - now;
-        
-        let cleanName = topBoss.name.split('(')[0];
-        
-        if (diff <= 0) {
-            topBossStatus = `！🔥${cleanName} 已出現！`;
-        } else if (diff < 600000) {
-            topBossStatus = `！⚠️${cleanName} 即將出現！`;
-        } else {
-            topBossStatus = `！⏳下一個：${cleanName}`;
-        }
-    }
-    
-    const embedTitle = "📢 起床吃王啦" + topBossStatus;
-    const description = formatListText(sortedList, false);
-    
-    const payload = {
-        username: "月歸俏秘書",
-        embeds: [{
-            title: embedTitle,
-            description: description + "\n\n🔗 [開啟工具網頁](https://willa0916.github.io/zenonia-boss/)",
-            color: 5814783, 
-            footer: { text: "更新時間: " + new Date().toLocaleTimeString('zh-TW', { hour12: false }) }
-        }]
-    };
-    
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
-    .then(res => { if(res.ok) alert("✅ 已發送到 Discord！"); else alert("❌ 發送失敗"); })
-    .catch(err => alert("❌ 錯誤: " + err));
-};
-
-function getSortedList() {
-    return [...bosses].filter(b => b.nextSpawn).sort((a,b) => a.nextSpawn - b.nextSpawn);
+async function adminRecords(target,action,restoreWindows){
+  requireAdmin();const snapshot=(await root.once('value')).val();if(!snapshot?.records)throw Error('請先移轉');
+  const baseline=JSON.stringify(snapshot.records),baseWindows=JSON.stringify(snapshot.maintenance||{});
+  const res=await root.transaction(cur=>{
+    if(!cur||JSON.stringify(cur.records)!==baseline||JSON.stringify(cur.maintenance||{})!==baseWindows)return;
+    const next={};for(const b of RAW_BOSSES){const old=cur.records[b.id]||{nextSpawn:0,skipCount:0,rev:-1};const n=b.type==='fixed'?{nextSpawn:0,skipCount:0}:cleanRecord(target[b.id]);next[b.id]={...n,rev:old.rev+1,history:historyEntry(old,action,n)};}
+    return {...cur,records:next,maintenance:restoreWindows??cur.maintenance??{}};
+  },undefined,false);
+  if(!res.committed)throw Error('資料已變動，請重新操作');say('✅ 已完成 '+action);
 }
-
-function formatListText(list, isCodeBlock = true) {
-    const now = new Date().getTime();
-    let text = "";
-    if(isCodeBlock) {
-        text += "📢 **打王時間表**\n🔗 https://willa0916.github.io/zenonia-boss/\n\n```diff\n";
-    }
-    list.forEach(b => {
-        const d = new Date(b.nextSpawn);
-        const tStr = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-        const diff = b.nextSpawn - now;
-        
-        if (isCodeBlock) {
-            let icon = diff <= 0 ? "+" : (diff < 600000 ? "!" : "-");
-            text += `${icon} ${b.name} (${b.loc})\n      時間: ${tStr}\n`;
-        } else {
-            let statusEmoji = diff <= 0 ? "🔥 **已出現**" : (diff < 600000 ? "⚠️ **即將出現**" : "⏳");
-            text += `${statusEmoji} **${b.name}**\n📍 ${b.loc} 🕒 **${tStr}**\n\n`;
-        }
-    });
-    if(isCodeBlock) text += "```";
-    return text;
+window.restore=async()=>{
+  try{requireAdmin();const file=$('restoreFile').files[0];if(!file||file.size>10e6)throw Error('請選擇有效的新版 JSON 備份');
+    const data=JSON.parse(await file.text());if(data.version!==2||!data.records||RAW_BOSSES.some(b=>!data.records[b.id]))throw Error('備份不完整');
+    const w=data.maintenance||{};for(const x of Object.values(w))if(!validTime(x.start)||!validTime(x.end)||x.start>=x.end||typeof x.reason!=='string'||x.reason.length>100)throw Error('維護資料格式不正確');
+    for(const b of RAW_BOSSES)cleanRecord(data.records[b.id]);
+    if(confirm('確定還原王表及維護排程？請先下載目前備份；原有歷史仍保留，通知紀錄不會重置。'))await adminRecords(data.records,'還原',w);
+  }catch(e){statusError(e);}
+};
+window.hardReset=async()=>{
+  try{requireAdmin();if(!confirm('確定清空全部非固定王時間？請先下載備份。'))return;
+    await adminRecords(Object.fromEntries(RAW_BOSSES.map(b=>[b.id,{nextSpawn:0,skipCount:0}])),'清空');
+  }catch(e){statusError(e);}
+};
+window.addMaintenance=async()=>{
+  try{requireAdmin();const start=parseTaipei($('maintStart').value),end=parseTaipei($('maintEnd').value),reason=$('maintReason').value.trim()||'伺服器維護';
+    if(!validTime(start)||!validTime(end)||start>=end||end<=now())throw Error('請輸入有效的未結束維護期間');
+    await root.child('maintenance').push({start,end,reason});say('✅ 已新增維護');
+  }catch(e){statusError(e);}
+};
+function renderMaintenance(){
+  const el=$('maintenanceList');el.replaceChildren();
+  for(const [key,w] of Object.entries(windows).sort((a,b)=>a[1].start-b[1].start)){
+    const p=document.createElement('div');p.textContent=fmt(w.start)+' ～ '+fmt(w.end)+' '+w.reason+' ';
+    const button=document.createElement('button');button.textContent='刪除';button.className='btn btn-reset';button.onclick=async()=>{try{requireAdmin();if(confirm('移除這段維護？'))await root.child('maintenance/'+key).remove();}catch(e){statusError(e);}};p.append(button);el.append(p);
+  }
 }
+window.showHistory=async()=>{
+  try{let items=[];for(const b of RAW_BOSSES)for(const h of Object.values(records[b.id]?.history||{}))items.push({at:h.at,text:b.name+' '+h.action+'：'+fmt(h.from)+' → '+fmt(h.to)});
+    const snap=await root.child('notices').orderByChild('at').limitToLast(150).once('value');
+    for(const h of Object.values(snap.val()||{}))items.push({at:h.at,text:'通知 '+h.name+' '+h.stage+' '+h.status});
+    $('historyText').textContent=items.sort((a,b)=>b.at-a.at).slice(0,100).map(x=>fmt(x.at)+' '+x.text).join('\n')||'尚無紀錄';
+  }catch(e){statusError(e);}
+};
+function formatListText(list,code=true){
+  const t=now();let text=code?'📢 **打王時間表**\n🔗 https://willa0916.github.io/zenonia-boss/\n\n'+String.fromCharCode(96).repeat(3)+'diff\n':'';
+  for(const b of list.filter(x=>x.nextSpawn)){const d=b.nextSpawn-t,status=d<=0?(b.name.includes('機率')?'❔ 待確認':'🔥 已到重生時間'):d<=MIN?'🚨 最後倒數':d<=5*MIN?'⚠️ 即將出現':'⏳';text+=code?(d<=0?'+':d<=5*MIN?'!':'-')+' '+b.name+' ('+b.loc+')\n      時間: '+fmt(b.nextSpawn)+' '+status+'\n':status+' **'+b.name+'**\n📍 '+b.loc+' 🕒 '+fmt(b.nextSpawn)+'\n\n';}
+  return text+(code?String.fromCharCode(96).repeat(3):'');
+}
+window.copyToClipboard=()=>navigator.clipboard.writeText(formatListText(getSortedList())).then(()=>say('✅ 已複製')).catch(statusError);
+window.copyGameText=()=>{const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+2*3600000);if(!list.length)return say('未來 2 小時內沒有野王');const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');navigator.clipboard.writeText(text).then(()=>say('✅ '+text)).catch(statusError);};
+window.sendToDiscord=async()=>{
+  try{if(!canEdit())throw Error('訪客編輯尚未就緒，請確認連線');
+    if(!confirm('將目前時間表送到 Discord？不標記身分組。'))return;
+    const uid=auth.currentUser.uid,ref=root.child('manual/'+uid),id=root.push().key,at=Math.floor(now());
+    const res=await ref.transaction(old=>old&&at-old.at<120000?undefined:{id,at});
+    if(!res.committed)throw Error('請等待前一筆發送請求（2 分鐘防連點）');
+    say('✅ 已排入發送佇列，GAS 將於下一次巡檢處理');
+  }catch(e){statusError(e);}
+};
 
 // ================= 今日運勢功能 (JavaScript) =================
 const fortunes = [
