@@ -234,6 +234,14 @@
         .status-final .boss-timer{color:#ff7777}.status-active .boss-timer{color:#ff7777}
         .status-pending{border-left-color:#c39bf7!important}.status-pending .boss-timer{color:#c39bf7}
         .status-message{font-size:.9rem;margin:6px 0;overflow-wrap:anywhere}
+        .game-toast{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:1100;width:min(540px,calc(100% - 24px));box-sizing:border-box;border:2px solid var(--toast-accent,#43b581);border-left:7px solid var(--toast-accent,#43b581);background:#171b1e;color:#fff;border-radius:12px;padding:16px 44px 16px 17px;box-shadow:0 8px 28px rgba(0,0,0,.6);overflow-wrap:anywhere}
+        .game-toast[hidden]{display:none!important}
+        .game-toast.success{--toast-accent:#61db9a;background:#172b22}
+        .game-toast.empty{--toast-accent:#ffd166;background:#322912}
+        .game-toast.error{--toast-accent:#ff8585;background:#361c20}
+        .game-toast-title{font-size:1.15rem;font-weight:800;color:var(--toast-accent);margin-bottom:7px}
+        .game-toast-body{font-size:1rem;line-height:1.6;white-space:pre-wrap;max-height:40vh;overflow:auto}
+        .game-toast-close{position:absolute;top:8px;right:8px;min-width:32px;min-height:32px;border:1px solid #ffffff50;border-radius:7px;background:#ffffff12;color:#fff;font-size:1.2rem;cursor:pointer}
         @media(max-width:600px){body{padding:10px;background-attachment:scroll}.boss-card{padding:12px;gap:10px}.boss-info{min-width:0;flex-basis:100%;margin:0}.input-group{width:100%;min-width:0;align-items:stretch}.input-row{justify-content:flex-start}.input-row input{flex:1;min-width:100px}.btn{padding:9px 11px}.fortune-container{box-sizing:border-box}.card-scene{max-width:100%;height:390px}#fortune-fab{font-size:.9rem;padding:10px;bottom:10px;right:10px}.tip{padding-bottom:45px}}
     </style>
 </head>
@@ -262,6 +270,11 @@
     <details id="adminLogin"><summary>管理員登入（一般成員不需要）</summary><div id="loginFields"><input id="email" type="email" placeholder="管理員帳號" autocomplete="username"><input id="password" type="password" placeholder="密碼" autocomplete="current-password"><button class="btn btn-update" onclick="login()">登入</button></div></details>
     <button id="logout" class="btn btn-update" onclick="logout()" hidden>登出並返回訪客模式</button>
     <div id="message" class="status-message" role="status"></div>
+    <aside id="gameToast" class="game-toast" hidden aria-label="1H 排程複製結果">
+        <button type="button" class="game-toast-close" aria-label="關閉複製提示" onclick="hideGameToast()">×</button>
+        <div id="gameToastTitle" class="game-toast-title"></div>
+        <div id="gameToastBody" class="game-toast-body"></div>
+    </aside>
     <label>分類 <select id="category" onchange="updateTimers()"><option>全部</option><option>固定王</option><option>一般野王</option><option>鏡像王</option><option>機率王</option></select></label>
     <label> <input id="search" placeholder="搜尋王名或地點" oninput="updateTimers()"></label>
     <div id="maintenanceBanner"></div><div id="healthBanner"></div>
@@ -564,7 +577,22 @@ function formatListText(list,code=true){
   return text+(code?String.fromCharCode(96).repeat(3):'');
 }
 window.copyToClipboard=()=>navigator.clipboard.writeText(formatListText(getSortedList())).then(()=>say('✅ 已複製')).catch(statusError);
-window.copyGameText=()=>{const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+3600000);if(!list.length)return say('未來 1 小時內沒有野王');const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');navigator.clipboard.writeText(text).then(()=>say('✅ '+text)).catch(statusError);};
+let gameToastTimer;
+function hideGameToast(){clearTimeout(gameToastTimer);$('gameToast').hidden=true;}
+function showGameToast(type,title,body){
+  clearTimeout(gameToastTimer);
+  const toast=$('gameToast');toast.className='game-toast '+type;
+  $('gameToastTitle').textContent=title;$('gameToastBody').textContent=body;
+  toast.hidden=false;say(title+'：'+body);
+  gameToastTimer=setTimeout(hideGameToast,8000);
+}
+window.copyGameText=async()=>{
+  const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+3600000);
+  if(!list.length)return showGameToast('empty','⚠️ 未來 1 小時內沒有野王','目前沒有符合範圍的 BOSS 排程可複製。');
+  const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');
+  try{await navigator.clipboard.writeText(text);showGameToast('success','✅ 已複製 '+list.length+' 隻 BOSS 排程',text);}
+  catch(e){showGameToast('error','❌ 複製失敗','請確認瀏覽器允許剪貼簿存取。未能成功複製，排程如下：\n'+text);}
+};
 window.sendToDiscord=async()=>{
   try{if(!canEdit())throw Error('訪客編輯尚未就緒，請確認連線');
     if(!confirm('將目前時間表送到 Discord？不標記身分組。'))return;
