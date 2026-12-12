@@ -230,6 +230,77 @@
         .panel input,.panel select{background:#25252e;color:#fff;border:1px solid #777;border-radius:5px;padding:8px;max-width:100%;box-sizing:border-box}
         .panel button{margin:3px}.panel summary{cursor:pointer;font-weight:bold}
         .panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;max-height:300px;overflow:auto}
+        .dashboard-tools {
+            display:grid;
+            grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+            gap:12px;
+            margin:16px 0 12px;
+        }
+        .dashboard-card,.history-panel {
+            background:linear-gradient(155deg,rgba(35,33,53,.96),rgba(19,19,29,.95));
+            border:1px solid #524761;
+            border-radius:14px;
+            box-shadow:0 6px 18px #0003;
+        }
+        .dashboard-card {margin:0;padding:16px;min-width:0}
+        .dashboard-title {margin:0 0 12px;color:#f3ebff;font-size:1.03rem;line-height:1.4}
+        .dashboard-title::before,.history-panel summary::before {
+            content:"";width:4px;height:1em;display:inline-block;
+            margin-right:9px;vertical-align:-.13em;border-radius:3px;background:#be9be9;
+        }
+        .account-state {font-size:.88rem;line-height:1.55;color:#ece5f5;overflow-wrap:anywhere}
+        .account-login {margin:8px 0;color:#e0cbed;font-size:.88rem}
+        .account-login summary,.history-panel summary {list-style:none}
+        .account-login summary::-webkit-details-marker,.history-panel summary::-webkit-details-marker {display:none}
+        .account-login summary::after,.history-panel summary::after {
+            content:"";display:inline-block;width:6px;height:6px;margin-left:10px;
+            border-right:2px solid currentColor;border-bottom:2px solid currentColor;
+            transform:translateY(-2px) rotate(45deg);
+        }
+        .account-login[open] summary::after,.history-panel[open] summary::after {
+            transform:translateY(2px) rotate(225deg);
+        }
+        .account-login-fields {
+            display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+            gap:6px;margin-top:9px;
+        }
+        .account-login-fields input {min-width:0;width:100%}
+        .account-login-fields .btn {margin:0}
+        .health-banner,.maintenance-banner {
+            padding:8px 10px;border-radius:8px;font-size:.83rem;
+            line-height:1.45;overflow-wrap:anywhere;
+        }
+        .health-banner {background:#ffffff09;border:1px solid #ffffff16;color:#e2dbea}
+        .maintenance-banner {margin-top:7px;background:#f0ba3718;color:#ffe2a1}
+        .health-banner:empty,.maintenance-banner:empty,.dashboard-message:empty {display:none}
+        .boss-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,auto);gap:9px}
+        .boss-filters label {display:grid;gap:5px;font-size:.82rem;font-weight:600;color:#dbcee9;min-width:0}
+        .boss-filters input,.boss-filters select {
+            min-width:0;width:100%;min-height:42px;
+            border:1px solid #685c79;border-radius:8px;background:#171621;color:#f7f2ff;
+        }
+        .boss-filters input:focus,.boss-filters select:focus,.account-login summary:focus-visible,
+        .history-panel summary:focus-visible {outline:2px solid #d0aff9;outline-offset:2px}
+        .boss-filters input::placeholder {color:#ad9cbf}
+        .dashboard-message {
+            padding:8px 12px;border:1px solid #534963;border-radius:8px;
+            background:#201b2e;color:#ede2fa;
+        }
+        .history-panel {padding:0;margin:18px 0 64px;overflow:hidden}
+        .history-panel summary {
+            display:flex;align-items:center;padding:13px 16px;min-height:24px;color:#eee3ff;
+        }
+        .history-panel summary::after {margin-left:auto}
+        .history-content {padding:12px 16px;border-top:1px solid #ffffff1a}
+        .history-content pre {margin-bottom:0;padding:10px;border-radius:8px;background:#111019}
+        @media(max-width:680px) {
+            .dashboard-tools {grid-template-columns:minmax(0,1fr);gap:10px}
+            .dashboard-card {padding:13px}
+        }
+        @media(max-width:390px) {
+            .account-login-fields {grid-template-columns:minmax(0,1fr)}
+            .account-login-fields .btn {justify-self:start}
+        }
         .status-final{border-left-color:#ed4245!important;background:rgba(75,30,30,.8)!important}
         .status-final .boss-timer{color:#ff7777}.status-active .boss-timer{color:#ff7777}
         .status-pending{border-left-color:#c39bf7!important}.status-pending .boss-timer{color:#c39bf7}
@@ -265,20 +336,46 @@
         </div>
     </div>
 
-    <div class="panel">
-    <div id="accountState">正在啟用免登入訪客編輯模式…</div>
-    <details id="adminLogin"><summary>管理員登入（一般成員不需要）</summary><div id="loginFields"><input id="email" type="email" placeholder="管理員帳號" autocomplete="username"><input id="password" type="password" placeholder="密碼" autocomplete="current-password"><button class="btn btn-update" onclick="login()">登入</button></div></details>
-    <button id="logout" class="btn btn-update" onclick="logout()" hidden>登出並返回訪客模式</button>
-    <div id="message" class="status-message" role="status"></div>
+    <div class="dashboard-tools">
+        <section class="panel dashboard-card" aria-labelledby="systemHeading">
+            <h2 id="systemHeading" class="dashboard-title">系統狀態</h2>
+            <div id="accountState" class="account-state">正在啟用免登入訪客編輯模式…</div>
+            <details id="adminLogin" class="account-login">
+                <summary>管理員登入</summary>
+                <div id="loginFields" class="account-login-fields">
+                    <input id="email" type="email" aria-label="管理員帳號" placeholder="管理員帳號" autocomplete="username">
+                    <input id="password" type="password" aria-label="管理員密碼" placeholder="密碼" autocomplete="current-password">
+                    <button class="btn btn-update" onclick="login()">登入</button>
+                </div>
+            </details>
+            <button id="logout" class="btn btn-update" onclick="logout()" hidden>登出並返回訪客模式</button>
+            <div id="healthBanner" class="health-banner"></div>
+            <div id="maintenanceBanner" class="maintenance-banner"></div>
+        </section>
+        <section class="panel dashboard-card" aria-labelledby="searchHeading">
+            <h2 id="searchHeading" class="dashboard-title">搜尋 BOSS</h2>
+            <div class="boss-filters">
+                <label>王名或地點
+                    <input id="search" type="search" placeholder="輸入關鍵字" oninput="updateTimers()">
+                </label>
+                <label>分類
+                    <select id="category" onchange="updateTimers()">
+                        <option>全部</option>
+                        <option>固定王</option>
+                        <option>一般野王</option>
+                        <option>鏡像王</option>
+                        <option>機率王</option>
+                    </select>
+                </label>
+            </div>
+        </section>
+    </div>
+    <div id="message" class="status-message dashboard-message" role="status"></div>
     <aside id="gameToast" class="game-toast" hidden aria-label="1H 排程複製結果">
         <button type="button" class="game-toast-close" aria-label="關閉複製提示" onclick="hideGameToast()">×</button>
         <div id="gameToastTitle" class="game-toast-title"></div>
         <div id="gameToastBody" class="game-toast-body"></div>
     </aside>
-    <label>分類 <select id="category" onchange="updateTimers()"><option>全部</option><option>固定王</option><option>一般野王</option><option>鏡像王</option><option>機率王</option></select></label>
-    <label> <input id="search" placeholder="搜尋王名或地點" oninput="updateTimers()"></label>
-    <div id="maintenanceBanner"></div><div id="healthBanner"></div>
-</div>
 <details class="panel" id="adminPanel" hidden><summary>管理工具（僅管理員）</summary>
     <button class="btn btn-update" onclick="migrate()">首次移轉舊資料</button>
     <button class="btn btn-copy" onclick="backup()">下載資料備份</button>
@@ -289,10 +386,6 @@
     <input id="maintReason" maxlength="100" placeholder="維護原因"><button class="btn btn-update" onclick="addMaintenance()">新增維護</button>
     <div id="maintenanceList"></div>
 </details>
-<details class="panel" id="historyPanel"><summary>擊殺／翹班／通知歷史</summary>
-    <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
-    <pre id="historyText">點擊更新查看。</pre>
-</details>
 <div id="bossList">
         <div style="text-align:center; padding: 50px; color: #aaa; text-shadow: 1px 1px 2px black;">
             正在進入月歸夜的殿堂，載入資料中...
@@ -301,6 +394,13 @@
 
     <div class="tip">
         <strong>v2.1 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
+    <details class="panel history-panel" id="historyPanel">
+        <summary>擊殺／翹班／通知歷史</summary>
+        <div class="history-content">
+            <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
+            <pre id="historyText">點擊更新查看。</pre>
+        </div>
+    </details>
 </div>
 
 <!-- ================= 今日運勢功能 (HTML) ================= -->
