@@ -332,7 +332,7 @@
             <button class="btn btn-reset" id="adminToggle" onclick="document.getElementById('adminPanel').open=true" hidden>⚙️ 管理工具</button>
             <button class="btn btn-copy" onclick="copyToClipboard()">📋 複製文字</button>
             <button class="btn btn-game" onclick="copyGameText()">🎮 複製1H內排程</button>
-            <button class="btn btn-discord" onclick="sendToDiscord()">🚀 發送到 Discord</button>
+            <button id="sendDiscordButton" class="btn btn-discord" onclick="sendToDiscord()">🚀 發送到 Discord</button>
         </div>
     </div>
 
@@ -371,7 +371,7 @@
         </section>
     </div>
     <div id="message" class="status-message dashboard-message" role="status"></div>
-    <aside id="gameToast" class="game-toast" hidden aria-label="1H 排程複製結果">
+    <aside id="gameToast" class="game-toast" hidden aria-label="王表操作結果">
         <button type="button" class="game-toast-close" aria-label="關閉複製提示" onclick="hideGameToast()">×</button>
         <div id="gameToastTitle" class="game-toast-title"></div>
         <div id="gameToastBody" class="game-toast-body"></div>
@@ -693,14 +693,73 @@ window.copyGameText=async()=>{
   try{await navigator.clipboard.writeText(text);showGameToast('success','✅ 已複製 '+list.length+' 隻 BOSS 排程',text);}
   catch(e){showGameToast('error','❌ 複製失敗','請確認瀏覽器允許剪貼簿存取。未能成功複製，排程如下：\n'+text);}
 };
+// 貼上 Apps Script 的正式網頁應用程式網址（以 /exec 結尾）。
+const MANUAL_SEND_URL='https://script.google.com/macros/s/AKfycbyNXlHINQnS72g75sGKjmlY7ax0lx1WNUG1v8HMdQw6DlL_o2hDcziOpcsCBbD4zpA_/exec';
+
+function requestManualSend(user,idToken,id){
+  const receiptRef=root.child('notices/manual_live_'+id);
+  return new Promise(resolve=>{
+    const finish=result=>{
+      clearTimeout(timer);
+      receiptRef.off('value',onReceipt);
+      resolve(result);
+    };
+    const onReceipt=snapshot=>{
+      const receipt=snapshot.val();
+      if(receipt?.status&&receipt.status!=='sending')finish(receipt);
+    };
+    const timer=setTimeout(()=>finish({status:'unconfirmed'}),30000);
+    receiptRef.on('value',onReceipt,()=>finish({status:'unconfirmed'}));
+
+    // GAS 可能跨網域重新導向，網頁透過 Firebase 收據確認結果。
+    // 請求已送出後即使瀏覽器讀不到 HTTP 回應，也不自動重送。
+    fetch(MANUAL_SEND_URL,{
+      method:'POST',
+      mode:'no-cors',
+      credentials:'omit',
+      headers:{'Content-Type':'text/plain;charset=UTF-8'},
+      body:JSON.stringify({action:'sendManualNow',uid:user.uid,idToken,id})
+    }).catch(()=>{});
+  });
+}
+function showManualResult(receipt){
+  const status=receipt.status;
+  if(status==='sent')return showGameToast('success','✅ 已發送到 Discord','王表已送至設定的 Discord 頻道。');
+  if(status==='HTTP_429'||status==='cooldown'){
+    const seconds=Math.max(1,Math.ceil((receipt.retryAt-now())/1000)||60);
+    const title=status==='HTTP_429'?'⚠️ Discord 或中繼站暫時限流':'⏳ 手動發送冷卻中';
+    return showGameToast('empty',title,'請約 '+seconds+' 秒後再按一次。');
+  }
+  if(status==='busy')return showGameToast('empty','⏳ GAS 正在處理其他通知','請稍候再按一次。');
+  if(status==='disabled')return showGameToast('empty','⚠️ 正式通知未啟用','管理員可在 GAS 檢查 LIVE_ENABLED 設定。');
+  if(status==='unconfirmed'||status==='network_uncertain'){
+    return showGameToast('empty','⚠️ 尚無法確認是否送達','請先查看 Discord 頻道或底部的通知歷史。');
+  }
+  return showGameToast('error','❌ Discord 發送失敗','結果：'+status+'。可到下方通知歷史查看。');
+}
 window.sendToDiscord=async()=>{
-  try{if(!canEdit())throw Error('訪客編輯尚未就緒，請確認連線');
-    if(!confirm('將目前時間表送到 Discord？不標記身分組。'))return;
-    const uid=auth.currentUser.uid,ref=root.child('manual/'+uid),id=root.push().key,at=Math.floor(now());
-    const res=await ref.transaction(old=>old&&at-old.at<120000?undefined:{id,at});
-    if(!res.committed)throw Error('請等待前一筆發送請求（2 分鐘防連點）');
-    say('✅ 已排入發送佇列，GAS 將於下一次巡檢處理');
-  }catch(e){statusError(e);}
+  const button=$('sendDiscordButton');
+  if(button.disabled)return;
+  if(!canEdit())return showGameToast('error','❌ 訪客編輯尚未就緒','請確認王表已連上資料庫。');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[-\w]+\/exec$/.test(MANUAL_SEND_URL)){
+    return showGameToast('error','❌ 即時發送尚未設定','請管理員在網頁設定正式 GAS 網頁應用程式網址。');
+  }
+  if(!confirm('將目前時間表立即送到 Discord？不標記身分組。'))return;
+  const label=button.textContent;
+  button.disabled=true;
+  button.textContent='正在發送…';
+  say('正在送出 Discord 時間表…');
+  try{
+    const user=auth.currentUser;
+    const idToken=await user.getIdToken();
+    const id=root.push().key;
+    showManualResult(await requestManualSend(user,idToken,id));
+  }catch(e){
+    showGameToast('error','❌ 無法發送時間表','請重新整理王表，確認連線後再試。');
+  }finally{
+    button.disabled=false;
+    button.textContent=label;
+  }
 };
 
 // ================= 今日運勢功能 (JavaScript) =================
