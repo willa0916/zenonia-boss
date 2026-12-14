@@ -285,10 +285,9 @@
         .range-toggle,.history-filters,.maintenance-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .range-toggle {margin-top:10px;color:#dbcee9;font-size:.9rem}
         .range-toggle input {accent-color:#be9be9;width:18px;height:18px}
-        .boss-group-title {font-size:1.05rem;color:#e5d3ff;margin:18px 0 9px}
         .manual-result {margin:10px auto 0;max-width:650px;text-align:center}
         .quick-undo {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
-        .quick-undo[hidden],.boss-group-title[hidden],.game-toast-close[hidden],#toastUndo[hidden],#maintenanceCancel[hidden] {display:none}
+        .quick-undo[hidden],.game-toast-close[hidden],#toastUndo[hidden],#maintenanceCancel[hidden] {display:none}
         .maintenance-row {padding:8px 0;border-bottom:1px solid #ffffff18;overflow-wrap:anywhere}
         #maintenanceImpact {white-space:pre-wrap}
         #toastUndo {margin-top:9px}
@@ -414,12 +413,12 @@
     </div>
 
     <div class="tip">
-        <strong>v2.3 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
+        <strong>v2.4 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
     <details class="panel history-panel" id="historyPanel">
         <summary>擊殺／翹班／通知歷史</summary>
         <div class="history-content">
             <div class="history-filters">
-                <label>紀錄類型 <select id="historyType" onchange="renderHistory()"><option value="all">全部</option><option value="auto">自動預警</option><option value="manual">手動發送</option><option value="boss">擊殺／翹班／撤銷</option></select></label>
+                <label>紀錄類型 <select id="historyType" onchange="renderHistory()"><option value="all">全部</option><option value="auto">自動預警</option><option value="report">回報提醒</option><option value="manual">手動發送</option><option value="boss">擊殺／翹班／撤銷</option></select></label>
                 <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
                 <label id="historyCodeControl" hidden><input id="historyCodes" type="checkbox" onchange="renderHistory()">顯示原始狀態碼</label>
             </div>
@@ -587,14 +586,6 @@ const countdownObserver=typeof IntersectionObserver==='function'?new Intersectio
     else viewportCards.delete(entry.target);
   }
 }):null;
-const groupTitles=['即將出現','待確認／待更新','未設定'];
-const groupHeadings=groupTitles.map(title=>{
-  const heading=document.createElement('h3');
-  heading.className='boss-group-title';
-  heading.textContent=title;
-  return heading;
-});
-function groupOf(b,t){return !b.nextSpawn?2:b.nextSpawn>t?0:1;}
 function clockText(diff){
   const sec=Math.max(0,Math.ceil(diff/1000));
   return '倒數 '+Math.floor(sec/3600)+':'+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
@@ -613,17 +604,17 @@ function updateTimers(){
   if(!$('bossList'))return;
   const t=now(), cat=$('category').value,q=$('search').value.trim().toLowerCase();
   const hour=$('onlyHour').checked;
-  bosses=getSortedList().sort((a,b)=>groupOf(a,t)-groupOf(b,t)||(groupOf(a,t)===1?b.nextSpawn-a.nextSpawn:a.nextSpawn-b.nextSpawn)||a.id-b.id);
-  const key=bosses.map(b=>groupOf(b,t)+':'+b.id).join(',');
+  bosses=getSortedList();
+  const key=bosses.map(b=>b.id).join(',');
   if(key!==order){
     const list=$('bossList');
-    for(let i=0;i<groupHeadings.length;i++){
-      list.append(groupHeadings[i]);
-      for(const b of bosses.filter(b=>groupOf(b,t)===i)){const card=$('card-'+b.id);if(card)list.append(card);}
+    for(const b of bosses){
+      const card=$('card-'+b.id);
+      if(card)list.append(card);
     }
     order=key;
   }
-  let visible=[0,0,0];
+  let visible=0;
   countdowns=[];
   nextRenderAt=Infinity;
   const boundary=at=>{if(at>t)nextRenderAt=Math.min(nextRenderAt,at);};
@@ -636,7 +627,7 @@ function updateTimers(){
     }
     card.hidden=(cat!=='全部'&&category(b)!==cat)||!(b.name+' '+b.loc).toLowerCase().includes(q)||(hour&&(!b.nextSpawn||diff<=0||diff>3600000));
     card.style.display=card.hidden?'none':'';
-    if(!card.hidden)visible[groupOf(b,t)]++;
+    if(!card.hidden)visible++;
     let cls='status-cd',txt='未設定';
     const prob=b.name.includes('機率');
     if(b.nextSpawn){
@@ -655,13 +646,12 @@ function updateTimers(){
       const skip=$('skip-btn-'+b.id);if(skip){skip.style.display=b.nextSpawn&&diff<=0?'':'none';skip.disabled=!canEdit();}
     }
   }
-  groupHeadings.forEach((heading,i)=>heading.hidden=!visible[i]);
   const list=$('bossList');
   if(order&&!$('bossEmpty')){
     const empty=document.createElement('p');empty.id='bossEmpty';list.append(empty);
   }
   if($('bossEmpty')){
-    $('bossEmpty').hidden=visible.some(Boolean);
+    $('bossEmpty').hidden=visible>0;
     $('bossEmpty').textContent=hour?'未來 1 小時內沒有符合條件的 BOSS。':'沒有符合目前篩選條件的 BOSS。';
   }
   for(const w of Object.values(windows)){boundary(w.start);boundary(w.end);}
@@ -877,7 +867,7 @@ const notificationStatus={
   network_uncertain:'網路異常，送達結果待確認',unconfirmed:'等待送達確認',server_error:'伺服器錯誤',
   expired:'請求逾期',pending:'發送中',unauthorized:'驗證未通過'
 };
-const notificationStage={pre:'出現預警',final:'最後倒數',manual:'手動時間表'};
+const notificationStage={pre:'出現預警',final:'最後倒數',manual:'手動時間表',report:'擊殺回報提醒'};
 const statusLabel=status=>notificationStatus[status]||'發送失敗';
 function renderDiscordHealth(state){
   const latest=Object.values(state).filter(e=>e?.at).sort((a,b)=>b.at-a.at)[0];
@@ -895,8 +885,10 @@ window.renderHistory=()=>{
   }
   for(const h of historySnapshot){
     if(h.status==='sending')continue;
-    if(filter!=='all'&&filter!==(h.stage==='manual'?'manual':'auto'))continue;
-    items.push({at:h.at,text:(notificationStage[h.stage]||'通知')+(h.stage==='manual'?'':' · '+h.name)+' · '+statusLabel(h.status)+(raw?' ('+h.status+')':'')});
+    const kind=['manual','report'].includes(h.stage)?h.stage:'auto';
+    if(filter!=='all'&&filter!==kind)continue;
+    const context=kind==='report'&&Number.isInteger(h.pending)?' · '+h.pending+'/'+h.total+' 隻待回報':kind==='auto'?' · '+h.name:'';
+    items.push({at:h.at,text:(notificationStage[h.stage]||'通知')+context+' · '+statusLabel(h.status)+(raw?' ('+h.status+')':'')});
   }
   $('historyText').textContent=items.sort((a,b)=>b.at-a.at).slice(0,100).map(x=>fmt(x.at)+' '+x.text).join('\n')||'沒有符合這個類型的紀錄。';
 };
