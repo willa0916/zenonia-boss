@@ -282,6 +282,17 @@
         .boss-filters input:focus,.boss-filters select:focus,.account-login summary:focus-visible,
         .history-panel summary:focus-visible {outline:2px solid #d0aff9;outline-offset:2px}
         .boss-filters input::placeholder {color:#ad9cbf}
+        .range-toggle,.history-filters,.maintenance-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .range-toggle {margin-top:10px;color:#dbcee9;font-size:.9rem}
+        .range-toggle input {accent-color:#be9be9;width:18px;height:18px}
+        .boss-group-title {font-size:1.05rem;color:#e5d3ff;margin:18px 0 9px}
+        .manual-result {margin:10px auto 0;max-width:650px;text-align:center}
+        .quick-undo {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+        .quick-undo[hidden],.boss-group-title[hidden],.game-toast-close[hidden],#toastUndo[hidden],#maintenanceCancel[hidden] {display:none}
+        .maintenance-row {padding:8px 0;border-bottom:1px solid #ffffff18;overflow-wrap:anywhere}
+        #maintenanceImpact {white-space:pre-wrap}
+        #toastUndo {margin-top:9px}
+        .history-filters select {min-height:37px}
         .dashboard-message {
             padding:8px 12px;border:1px solid #534963;border-radius:8px;
             background:#201b2e;color:#ede2fa;
@@ -335,6 +346,7 @@
             <button id="sendDiscordButton" class="btn btn-discord" onclick="sendToDiscord()">🚀 發送到 Discord</button>
         </div>
     </div>
+    <div id="manualResult" class="status-message dashboard-message manual-result" role="status"></div>
 
     <div class="dashboard-tools">
         <section class="panel dashboard-card" aria-labelledby="systemHeading">
@@ -350,6 +362,7 @@
             </details>
             <button id="logout" class="btn btn-update" onclick="logout()" hidden>登出並返回訪客模式</button>
             <div id="healthBanner" class="health-banner"></div>
+            <div id="discordBanner" class="health-banner"></div>
             <div id="maintenanceBanner" class="maintenance-banner"></div>
         </section>
         <section class="panel dashboard-card" aria-labelledby="searchHeading">
@@ -368,13 +381,18 @@
                     </select>
                 </label>
             </div>
+            <label class="range-toggle"><input id="onlyHour" type="checkbox" onchange="updateTimers()">只看未來 1 小時</label>
         </section>
     </div>
     <div id="message" class="status-message dashboard-message" role="status"></div>
+    <div id="quickUndo" class="dashboard-message quick-undo" hidden>
+        <span id="quickUndoText"></span><button type="button" class="btn btn-update" onclick="undoQuickKill()">撤銷擊殺</button>
+    </div>
     <aside id="gameToast" class="game-toast" hidden aria-label="王表操作結果">
         <button type="button" class="game-toast-close" aria-label="關閉複製提示" onclick="hideGameToast()">×</button>
         <div id="gameToastTitle" class="game-toast-title"></div>
         <div id="gameToastBody" class="game-toast-body"></div>
+        <button id="toastUndo" type="button" class="btn btn-update" onclick="undoQuickKill()" hidden>撤銷擊殺</button>
     </aside>
 <details class="panel" id="adminPanel" hidden><summary>管理工具（僅管理員）</summary>
     <button class="btn btn-update" onclick="migrate()">首次移轉舊資料</button>
@@ -382,8 +400,11 @@
     <label>還原備份 <input id="restoreFile" type="file" accept=".json,application/json"></label><button class="btn btn-reset" onclick="restore()">還原（需確認）</button>
     <button class="btn btn-reset" onclick="hardReset()">清空非固定王計時（需確認）</button>
     <hr><strong>伺服器維護（台灣時間）</strong><br>
-    <label>開始 <input id="maintStart" type="datetime-local"></label><label>結束 <input id="maintEnd" type="datetime-local"></label>
-    <input id="maintReason" maxlength="100" placeholder="維護原因"><button class="btn btn-update" onclick="addMaintenance()">新增維護</button>
+    <label>開始 <input id="maintStart" type="datetime-local" oninput="previewMaintenance()"></label><label>結束 <input id="maintEnd" type="datetime-local" oninput="previewMaintenance()"></label>
+    <input id="maintReason" maxlength="100" placeholder="維護原因" aria-label="維護原因">
+    <button id="maintenanceSave" class="btn btn-update" onclick="addMaintenance()">新增維護</button>
+    <button id="maintenanceCancel" class="btn btn-copy" onclick="cancelMaintenanceEdit()" hidden>取消修改</button>
+    <pre id="maintenanceImpact" role="status"></pre>
     <div id="maintenanceList"></div>
 </details>
 <div id="bossList">
@@ -393,11 +414,15 @@
     </div>
 
     <div class="tip">
-        <strong>v2.1 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
+        <strong>v2.3 免登入協作版</strong><br>🟡 5 分鐘預警｜🔴 1 分鐘提醒｜機率王待確認｜時間皆為台灣時間</div>
     <details class="panel history-panel" id="historyPanel">
         <summary>擊殺／翹班／通知歷史</summary>
         <div class="history-content">
-            <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
+            <div class="history-filters">
+                <label>紀錄類型 <select id="historyType" onchange="renderHistory()"><option value="all">全部</option><option value="auto">自動預警</option><option value="manual">手動發送</option><option value="boss">擊殺／翹班／撤銷</option></select></label>
+                <button class="btn btn-update" onclick="showHistory()">更新最近紀錄</button>
+                <label id="historyCodeControl" hidden><input id="historyCodes" type="checkbox" onchange="renderHistory()">顯示原始狀態碼</label>
+            </div>
             <pre id="historyText">點擊更新查看。</pre>
         </div>
     </details>
@@ -516,17 +541,22 @@ function refreshRole(){
   $('accountState').textContent=role==='guest'?'訪客模式：免登入，可更新王表、翹班及發送時間表':role==='admin'?'已登入：管理員':role==='editor'?'已登入：編輯者':auth.currentUser?'唯讀使用者':'正在啟用免登入訪客編輯模式…';
   $('adminLogin').hidden=!!auth.currentUser&&!auth.currentUser.isAnonymous;$('logout').hidden=!auth.currentUser||auth.currentUser.isAnonymous;
   $('adminPanel').hidden=role!=='admin';$('adminToggle').hidden=role!=='admin';
+  $('historyCodeControl').hidden=role!=='admin';
+  renderHistory();
   updateTimers();
 }
 function init(){
   renderCards();
   db.ref('.info/serverTimeOffset').on('value',s=>offset=Number(s.val())||0);
   db.ref('.info/connected').on('value',s=>{connected=s.val()===true;$('conn-status').className='status-dot '+(connected?'online':'offline');updateTimers();});
-  root.child('records').on('value',s=>{records=s.val()||{};loaded=RAW_BOSSES.every(b=>records[b.id]);if(!loaded)say('尚未完成資料移轉；管理員請先執行首次移轉。');else if($('message').textContent.startsWith('尚未完成'))say('資料已同步。');updateTimers();},statusError);
+  root.child('records').on('value',s=>{records=s.val()||{};loaded=RAW_BOSSES.every(b=>records[b.id]);if(!loaded)say('尚未完成資料移轉；管理員請先執行首次移轉。');else if($('message').textContent.startsWith('尚未完成'))say('資料已同步。');updateTimers();previewMaintenance();renderHistory();},statusError);
   root.child('maintenance').on('value',s=>{windows=s.val()||{};renderMaintenance();updateTimers();},statusError);
   root.child('health/scan').on('value',s=>{window.lastScan=s.val();updateTimers();},()=>{});
   root.child('health/monitor').on('value',s=>{window.lastMonitor=s.val();updateTimers();},()=>{});
-  setInterval(updateTimers,1000);
+  root.child('health/discord').on('value',s=>renderDiscordHealth(s.val()||{}),()=>{});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateTimers();});
+  watchManualReceipt();
+  setInterval(tickDashboard,1000);
 }
 function renderCards(){
   const list=$('bossList');list.innerHTML='';order='';
@@ -538,9 +568,10 @@ function renderCards(){
     const group=div.querySelector('.input-group');
     if(b.type==='fixed')group.innerHTML='<div class="auto-tag">🔄 自動循環</div>';
     else {
-      group.innerHTML='<div class="input-row"><input type="text" id="in-'+b.id+'" placeholder="選擇擊殺時間"><button class="btn btn-update" id="update-'+b.id+'" onclick="update('+b.id+')">更新擊殺時間</button>'+(b.name.includes('機率')?'<button class="btn btn-skip" id="skip-btn-'+b.id+'" onclick="skipBoss('+b.id+')">💨 翹班</button>':'')+'</div>';
+      group.innerHTML='<div class="input-row"><button type="button" class="btn btn-update" id="quick-'+b.id+'" onclick="quickKill('+b.id+')">記錄現在擊殺</button>'+(b.name.includes('機率')?'<button class="btn btn-skip" id="skip-btn-'+b.id+'" onclick="skipBoss('+b.id+')">💨 翹班</button>':'')+'</div><div class="input-row"><input type="text" id="in-'+b.id+'" placeholder="選擇擊殺時間"><button class="btn btn-update" id="update-'+b.id+'" onclick="update('+b.id+')">更新指定時間</button></div>';
     }
     list.append(div);
+    countdownObserver?.observe(div);
     if(b.type!=='fixed')flatpickr($('in-'+b.id),{enableTime:true,dateFormat:'Y-m-d H:i',time_24hr:true,locale:'zh_tw',minuteIncrement:1,disableMobile:true,onOpen:()=>{const el=$('in-'+b.id);if(!el.value)el._flatpickr.setDate(new Date(now()+TZ).toISOString().slice(0,16).replace('T',' '),false,'Y-m-d H:i');el.dataset.rev=String(records[b.id]?.rev??-1);},onChange:()=>{const el=$('in-'+b.id);if(!el.dataset.rev)el.dataset.rev=String(records[b.id]?.rev??-1);}});
   }
 }
@@ -548,34 +579,98 @@ function getSortedList(){
   const t=now();
   return RAW_BOSSES.map(b=>({...b,...(records[b.id]||{}),nextSpawn:b.type==='fixed'?fixedSpawn(b.fixTime,t):Number(records[b.id]?.nextSpawn)||0})).sort((a,b)=>(a.nextSpawn||Infinity)-(b.nextSpawn||Infinity)||a.id-b.id);
 }
-let order='';
+let order='',nextRenderAt=0,countdowns=[];
+const viewportCards=new Set();
+const countdownObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    if(entry.isIntersecting)viewportCards.add(entry.target);
+    else viewportCards.delete(entry.target);
+  }
+}):null;
+const groupTitles=['即將出現','待確認／待更新','未設定'];
+const groupHeadings=groupTitles.map(title=>{
+  const heading=document.createElement('h3');
+  heading.className='boss-group-title';
+  heading.textContent=title;
+  return heading;
+});
+function groupOf(b,t){return !b.nextSpawn?2:b.nextSpawn>t?0:1;}
+function clockText(diff){
+  const sec=Math.max(0,Math.ceil(diff/1000));
+  return '倒數 '+Math.floor(sec/3600)+':'+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+}
+function tickDashboard(){
+  if(document.hidden)return;
+  const t=now();
+  if(t>=nextRenderAt)updateTimers();
+  else for(const item of countdowns){
+    if(!countdownObserver||viewportCards.has(item.card))item.timer.textContent=clockText(item.spawn-t)+item.suffix;
+  }
+  renderUndo();
+  renderManualState();
+}
 function updateTimers(){
   if(!$('bossList'))return;
   const t=now(), cat=$('category').value,q=$('search').value.trim().toLowerCase();
-  bosses=getSortedList();const key=bosses.map(b=>b.id).join(',');
-  if(key!==order){for(const b of bosses){const card=$('card-'+b.id);if(card)$('bossList').append(card);}order=key;}
+  const hour=$('onlyHour').checked;
+  bosses=getSortedList().sort((a,b)=>groupOf(a,t)-groupOf(b,t)||(groupOf(a,t)===1?b.nextSpawn-a.nextSpawn:a.nextSpawn-b.nextSpawn)||a.id-b.id);
+  const key=bosses.map(b=>groupOf(b,t)+':'+b.id).join(',');
+  if(key!==order){
+    const list=$('bossList');
+    for(let i=0;i<groupHeadings.length;i++){
+      list.append(groupHeadings[i]);
+      for(const b of bosses.filter(b=>groupOf(b,t)===i)){const card=$('card-'+b.id);if(card)list.append(card);}
+    }
+    order=key;
+  }
+  let visible=[0,0,0];
+  countdowns=[];
+  nextRenderAt=Infinity;
+  const boundary=at=>{if(at>t)nextRenderAt=Math.min(nextRenderAt,at);};
   for(const b of bosses){
     const card=$('card-'+b.id);if(!card)continue;
-    card.hidden=(cat!=='全部'&&category(b)!==cat)||!(b.name+' '+b.loc).toLowerCase().includes(q);
+    const diff=b.nextSpawn-t;
+    if(b.nextSpawn){
+      boundary(b.nextSpawn-3600000);boundary(b.nextSpawn-5*MIN);boundary(b.nextSpawn-MIN);boundary(b.nextSpawn);
+      if(b.type==='fixed')boundary(b.nextSpawn+MIN+1);
+    }
+    card.hidden=(cat!=='全部'&&category(b)!==cat)||!(b.name+' '+b.loc).toLowerCase().includes(q)||(hour&&(!b.nextSpawn||diff<=0||diff>3600000));
     card.style.display=card.hidden?'none':'';
-    let cls='status-cd',txt='未設定',diff=b.nextSpawn-t;
+    if(!card.hidden)visible[groupOf(b,t)]++;
+    let cls='status-cd',txt='未設定';
     const prob=b.name.includes('機率');
     if(b.nextSpawn){
       if(diff<=0){cls=prob?'status-pending':'status-active';txt=prob?'❔ 待確認是否出現':'🔥 已到重生時間';}
-      else{const sec=Math.ceil(diff/1000);txt='倒數 '+Math.floor(sec/3600)+':'+String(Math.floor(sec/60)%60).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');cls=diff<=MIN?'status-final':diff<=5*MIN?'status-soon':b.type==='fixed'?'status-fixed':'status-cd';}
+      else{txt=clockText(diff);cls=diff<=MIN?'status-final':diff<=5*MIN?'status-soon':b.type==='fixed'?'status-fixed':'status-cd';}
     }
-    if(isMaintained(windows,t)||b.nextSpawn&&isMaintained(windows,b.nextSpawn))txt+=' · 維護';
+    const suffix=isMaintained(windows,t)||b.nextSpawn&&isMaintained(windows,b.nextSpawn)?' · 維護':'';
     card.className='boss-card '+cls;
-    $('timer-'+b.id).textContent=txt;$('predict-'+b.id).textContent='預計出現：'+fmt(b.nextSpawn);
+    const timer=$('timer-'+b.id);
+    timer.textContent=txt+suffix;$('predict-'+b.id).textContent='預計出現：'+fmt(b.nextSpawn);
+    if(!card.hidden&&diff>0)countdowns.push({card,timer,spawn:b.nextSpawn,suffix});
     const tag=$('skip-'+b.id);tag.hidden=!b.skipCount;tag.style.display=b.skipCount?'':'none';tag.textContent='💨 連翹 '+(b.skipCount||0)+' 次';
     if(b.type!=='fixed'){
       $('update-'+b.id).disabled=!canEdit();$('in-'+b.id).disabled=!canEdit();
+      $('quick-'+b.id).disabled=!canEdit()||quickPending.has(b.id);
       const skip=$('skip-btn-'+b.id);if(skip){skip.style.display=b.nextSpawn&&diff<=0?'':'none';skip.disabled=!canEdit();}
     }
   }
+  groupHeadings.forEach((heading,i)=>heading.hidden=!visible[i]);
+  const list=$('bossList');
+  if(order&&!$('bossEmpty')){
+    const empty=document.createElement('p');empty.id='bossEmpty';list.append(empty);
+  }
+  if($('bossEmpty')){
+    $('bossEmpty').hidden=visible.some(Boolean);
+    $('bossEmpty').textContent=hour?'未來 1 小時內沒有符合條件的 BOSS。':'沒有符合目前篩選條件的 BOSS。';
+  }
+  for(const w of Object.values(windows)){boundary(w.start);boundary(w.end);}
+  if(role==='admin')renderMaintenance();
   const upcoming=Object.values(windows).filter(w=>w.end>t).sort((a,b)=>a.start-b.start)[0];
   $('maintenanceBanner').textContent=isMaintained(windows,t)?'🛠 維護中：自動通知暫停。':upcoming?'🛠 下次維護：'+fmt(upcoming.start)+' ～ '+fmt(upcoming.end)+' '+upcoming.reason:'';
   const scan=window.lastScan, mon=window.lastMonitor;
+  if(scan)boundary(scan.at+180001);
+  if(mon)boundary(mon.at+900000);
   $('healthBanner').textContent=!scan?'通知系統：尚無心跳':t-scan.at>180000||!scan.ok?'⚠️ 通知系統異常／逾時':!scan.enabled?'🧪 測試模式：正式通知未啟用':'🟢 最近掃描 '+fmt(scan.at)+'；監控 '+(mon&&t-mon.at<900000&&mon.ok?'正常':'待確認');
 }
 function requireAdmin(){if(!canAdmin())throw Error('需要在線的管理員權限');}
@@ -594,7 +689,41 @@ async function changeBoss(id,expected,action,calc,kill=0){
   },undefined,false);
   if(!result.committed)throw Error('資料已被其他成員更新，請重新選擇時間再試。');
   say('✅ 已同步');
+  return result.snapshot.val();
 }
+const quickPending=new Set();
+let undoAction=null;
+function renderUndo(){
+  if(undoAction&&now()>=undoAction.until)undoAction=null;
+  const show=!!undoAction&&canEdit()&&undoAction.uid===auth.currentUser?.uid;
+  $('quickUndo').hidden=!show;
+  if(!show)$('toastUndo').hidden=true;
+  if(show)$('quickUndoText').textContent=undoAction.name+' · 可在 '+Math.max(1,Math.ceil((undoAction.until-now())/1000))+' 秒內撤銷';
+}
+window.quickKill=async id=>{
+  if(quickPending.has(id)||!canEdit())return;
+  const boss=RAW_BOSSES.find(b=>b.id===id),previous=records[id],uid=auth.currentUser.uid;
+  if(!boss||boss.type==='fixed'||!previous)return;
+  quickPending.add(id);$('quick-'+id).disabled=true;
+  try{
+    const kill=Math.floor(now()),nextSpawn=kill+Math.round(boss.cd*60)*MIN;
+    const written=await changeBoss(id,previous.rev,'擊殺',()=>({nextSpawn,skipCount:0}),kill);
+    undoAction={id,uid,name:boss.name,rev:written.rev,until:now()+30000,previous:cleanRecord(previous)};
+    showGameToast('success','✅ 已記錄擊殺',boss.name+'｜下次預計 '+fmt(nextSpawn));
+    $('toastUndo').hidden=false;
+    renderUndo();
+  }catch(e){statusError(e);showGameToast('error','無法記錄擊殺',e.message);}
+  finally{quickPending.delete(id);updateTimers();}
+};
+window.undoQuickKill=async()=>{
+  const undo=undoAction;
+  if(!undo||undo.uid!==auth.currentUser?.uid||now()>=undo.until){renderUndo();return;}
+  undoAction=null;renderUndo();
+  try{
+    await changeBoss(undo.id,undo.rev,'撤銷擊殺',()=>now()<undo.until?undo.previous:null);
+    showGameToast('success','✅ 已撤銷擊殺',undo.name+'｜已還原至 '+fmt(undo.previous.nextSpawn));
+  }catch(e){showGameToast('error','無法撤銷擊殺',e.message);}
+};
 window.update=async id=>{
   try{
     const b=RAW_BOSSES.find(x=>x.id===id),el=$('in-'+id),kill=parseTaipei(el.value);
@@ -651,25 +780,132 @@ window.hardReset=async()=>{
     await adminRecords(Object.fromEntries(RAW_BOSSES.map(b=>[b.id,{nextSpawn:0,skipCount:0}])),'清空');
   }catch(e){statusError(e);}
 };
-window.addMaintenance=async()=>{
-  try{requireAdmin();const start=parseTaipei($('maintStart').value),end=parseTaipei($('maintEnd').value),reason=$('maintReason').value.trim()||'伺服器維護';
-    if(!validTime(start)||!validTime(end)||start>=end||end<=now())throw Error('請輸入有效的未結束維護期間');
-    await root.child('maintenance').push({start,end,reason});say('✅ 已新增維護');
-  }catch(e){statusError(e);}
+let editingMaintenance=null,maintenanceSaving=false;
+const localDateTime=t=>new Date(t+TZ).toISOString().slice(0,16);
+function maintenanceImpact(start,end){
+  const affected=[],warning=[];
+  const classify=(b,t)=>{
+    if(t>=start&&t<end)affected.push({name:b.name,t});
+    else if(t>=end&&t-5*MIN<end&&t>start)warning.push({name:b.name,t});
+  };
+  for(const b of RAW_BOSSES){
+    if(b.type==='fixed'){
+      const startDay=Math.floor((start+TZ)/DAY)*DAY-TZ;
+      const [hours,minutes]=b.fixTime.split(':').map(Number);
+      const today=startDay+(hours*60+minutes)*MIN;
+      const firstSpawn=today>=start?today:today+DAY;
+      classify(b,firstSpawn);
+      if(firstSpawn<end){
+        const after=firstSpawn+Math.ceil((end-firstSpawn)/DAY)*DAY;
+        classify(b,after);
+      }
+    }else{
+      const spawn=Number(records[b.id]?.nextSpawn);
+      if(spawn>0)classify(b,spawn);
+    }
+  }
+  const format=items=>items.sort((a,b)=>a.t-b.t).map(x=>x.name+' '+fmt(x.t)).join('、')||'無';
+  return '維護影響預覽（固定王每種列出首場受影響場次）\n維護內重生：'+format(affected)+'\n維護後重生、預警時間有重疊：'+format(warning);
+}
+window.previewMaintenance=()=>{
+  const start=parseTaipei($('maintStart').value),end=parseTaipei($('maintEnd').value);
+  $('maintenanceImpact').textContent=validTime(start)&&validTime(end)&&start<end?maintenanceImpact(start,end):'';
 };
+function sameMaintenance(a,b){return !!a&&a.start===b.start&&a.end===b.end&&a.reason===b.reason;}
+async function writeMaintenance(key,before,after){
+  const result=await root.child('maintenance/'+key).transaction(current=>sameMaintenance(current,before)?after:undefined,undefined,false);
+  if(!result.committed)throw Error('這段維護已被其他管理員更新，請重新開啟排程。');
+}
+window.cancelMaintenanceEdit=()=>{
+  editingMaintenance=null;
+  for(const id of ['maintStart','maintEnd','maintReason'])$(id).value='';
+  $('maintenanceSave').textContent='新增維護';
+  $('maintenanceCancel').hidden=true;
+  previewMaintenance();
+};
+function editMaintenance(key,before){
+  editingMaintenance={key,before};
+  $('maintStart').value=localDateTime(before.start);$('maintEnd').value=localDateTime(before.end);
+  $('maintReason').value=before.reason||'';
+  $('maintenanceSave').textContent='儲存修改';$('maintenanceCancel').hidden=false;
+  $('maintStart').focus();previewMaintenance();
+}
+window.addMaintenance=async()=>{
+  if(maintenanceSaving)return;
+  maintenanceSaving=true;$('maintenanceSave').disabled=true;
+  try{
+    requireAdmin();
+    const start=parseTaipei($('maintStart').value),end=parseTaipei($('maintEnd').value),reason=$('maintReason').value.trim()||'伺服器維護';
+    if(!validTime(start)||!validTime(end)||start>=end||end<=now())throw Error('請輸入有效的未結束維護期間');
+    const data={start,end,reason},edit=editingMaintenance;
+    if(edit)await writeMaintenance(edit.key,edit.before,data);
+    else await root.child('maintenance').push(data);
+    cancelMaintenanceEdit();say(edit?'✅ 已更新維護':'✅ 已新增維護');
+  }catch(e){statusError(e);}
+  finally{maintenanceSaving=false;$('maintenanceSave').disabled=false;}
+};
+let maintenanceViewKey='';
 function renderMaintenance(){
+  const t=now();
+  const key=JSON.stringify(Object.entries(windows).map(([id,w])=>[id,w,t<w.start?'future':t<w.end?'active':'past']));
+  if(maintenanceViewKey===key)return;
+  maintenanceViewKey=key;
   const el=$('maintenanceList');el.replaceChildren();
   for(const [key,w] of Object.entries(windows).sort((a,b)=>a[1].start-b[1].start)){
-    const p=document.createElement('div');p.textContent=fmt(w.start)+' ～ '+fmt(w.end)+' '+w.reason+' ';
-    const button=document.createElement('button');button.textContent='刪除';button.className='btn btn-reset';button.onclick=async()=>{try{requireAdmin();if(confirm('移除這段維護？'))await root.child('maintenance/'+key).remove();}catch(e){statusError(e);}};p.append(button);el.append(p);
+    const row=document.createElement('div');row.className='maintenance-row';
+    const actions=document.createElement('div');actions.className='maintenance-actions';
+    row.textContent=fmt(w.start)+' ～ '+fmt(w.end)+' '+w.reason;
+    const addButton=(label,action)=>{
+      const button=document.createElement('button');button.type='button';button.textContent=label;button.className='btn btn-update';
+      button.onclick=async()=>{try{requireAdmin();await action();}catch(e){statusError(e);}};
+      actions.append(button);
+    };
+    if(w.end>t)addButton('修改',()=>editMaintenance(key,w));
+    if(w.start<=t&&w.end>t)addButton('提前結束',async()=>{
+      if(!confirm('將這段維護提前結束並保留已經過的維護區間？'))return;
+      const end=Math.floor(now());
+      if(end<=w.start||end>=w.end)throw Error('這段維護目前不在進行中。');
+      await writeMaintenance(key,w,{...w,end});say('✅ 已提前結束維護');
+    });
+    addButton(w.start>t?'取消排程':'刪除紀錄',async()=>{if(confirm('移除這段維護？')){await writeMaintenance(key,w,null);say('✅ 已移除維護排程');}});
+    row.append(actions);el.append(row);
   }
 }
+const notificationStatus={
+  sent:'發送成功',sending:'發送中',HTTP_429:'Discord 或中繼站限流',cooldown:'冷卻中',
+  busy:'其他請求處理中',auto_priority:'優先處理自動預警',disabled:'正式通知未啟用',
+  network_uncertain:'網路異常，送達結果待確認',unconfirmed:'等待送達確認',server_error:'伺服器錯誤',
+  expired:'請求逾期',pending:'發送中',unauthorized:'驗證未通過'
+};
+const notificationStage={pre:'出現預警',final:'最後倒數',manual:'手動時間表'};
+const statusLabel=status=>notificationStatus[status]||'發送失敗';
+function renderDiscordHealth(state){
+  const latest=Object.values(state).filter(e=>e?.at).sort((a,b)=>b.at-a.at)[0];
+  $('discordBanner').textContent=latest?'最近 Discord 發送：'+fmt(latest.at)+' · '+(notificationStage[latest.stage]||'通知')+' · '+statusLabel(latest.status):'最近 Discord 發送：尚無紀錄';
+}
+let historySnapshot=null;
+window.renderHistory=()=>{
+  if(!historySnapshot)return;
+  const filter=$('historyType').value,raw=role==='admin'&&$('historyCodes').checked;
+  const items=[];
+  if(filter==='all'||filter==='boss'){
+    for(const b of RAW_BOSSES)for(const h of Object.values(records[b.id]?.history||{})){
+      items.push({at:h.at,text:b.name+' '+h.action+'：'+fmt(h.from)+' → '+fmt(h.to)});
+    }
+  }
+  for(const h of historySnapshot){
+    if(h.status==='sending')continue;
+    if(filter!=='all'&&filter!==(h.stage==='manual'?'manual':'auto'))continue;
+    items.push({at:h.at,text:(notificationStage[h.stage]||'通知')+(h.stage==='manual'?'':' · '+h.name)+' · '+statusLabel(h.status)+(raw?' ('+h.status+')':'')});
+  }
+  $('historyText').textContent=items.sort((a,b)=>b.at-a.at).slice(0,100).map(x=>fmt(x.at)+' '+x.text).join('\n')||'沒有符合這個類型的紀錄。';
+};
 window.showHistory=async()=>{
-  try{let items=[];for(const b of RAW_BOSSES)for(const h of Object.values(records[b.id]?.history||{}))items.push({at:h.at,text:b.name+' '+h.action+'：'+fmt(h.from)+' → '+fmt(h.to)});
+  try{
     const snap=await root.child('notices').orderByChild('at').limitToLast(150).once('value');
-    for(const h of Object.values(snap.val()||{}))items.push({at:h.at,text:'通知 '+h.name+' '+h.stage+' '+h.status});
-    $('historyText').textContent=items.sort((a,b)=>b.at-a.at).slice(0,100).map(x=>fmt(x.at)+' '+x.text).join('\n')||'尚無紀錄';
-  }catch(e){statusError(e);}
+    historySnapshot=Object.values(snap.val()||{}).filter(Boolean);
+    renderHistory();
+  }catch(e){$('historyText').textContent='無法讀取通知紀錄，請確認連線後再試。';statusError(e);}
 };
 function formatListText(list,code=true){
   const t=now();let text=code?'📢 **打王時間表**\n🔗 https://willa0916.github.io/zenonia-boss/\n\n'+String.fromCharCode(96).repeat(3)+'diff\n':'';
@@ -683,6 +919,7 @@ function showGameToast(type,title,body){
   clearTimeout(gameToastTimer);
   const toast=$('gameToast');toast.className='game-toast '+type;
   $('gameToastTitle').textContent=title;$('gameToastBody').textContent=body;
+  $('toastUndo').hidden=true;
   toast.hidden=false;say(title+'：'+body);
   gameToastTimer=setTimeout(hideGameToast,8000);
 }
@@ -696,38 +933,53 @@ window.copyGameText=async()=>{
 // 貼上 Apps Script 的正式網頁應用程式網址（以 /exec 結尾）。
 const MANUAL_SEND_URL='https://script.google.com/macros/s/AKfycbyNXlHINQnS72g75sGKjmlY7ax0lx1WNUG1v8HMdQw6DlL_o2hDcziOpcsCBbD4zpA_/exec';
 
-function requestManualSend(user,idToken,id){
-  const receiptRef=root.child('notices/manual_live_'+id);
-  return new Promise(resolve=>{
-    const finish=result=>{
-      clearTimeout(timer);
-      receiptRef.off('value',onReceipt);
-      resolve(result);
-    };
-    const onReceipt=snapshot=>{
-      const receipt=snapshot.val();
-      if(receipt?.status&&receipt.status!=='sending')finish(receipt);
-    };
-    const timer=setTimeout(()=>finish({status:'unconfirmed'}),30000);
-    receiptRef.on('value',onReceipt,()=>finish({status:'unconfirmed'}));
-
-    // GAS 可能跨網域重新導向，網頁透過 Firebase 收據確認結果。
-    // 請求已送出後即使瀏覽器讀不到 HTTP 回應，也不自動重送。
-    fetch(MANUAL_SEND_URL,{
-      method:'POST',
-      mode:'no-cors',
-      credentials:'omit',
-      headers:{'Content-Type':'text/plain;charset=UTF-8'},
-      body:JSON.stringify({action:'sendManualNow',uid:user.uid,idToken,id})
-    }).catch(()=>{});
+const manualStorageKey='bossV23.lastDiscordRequest';
+let manualState=null,stopManualWatch=null;
+try{manualState=JSON.parse(sessionStorage.getItem(manualStorageKey)||'null');}catch(e){}
+if(!manualState||!/^[-A-Za-z0-9_]{20}$/.test(manualState.id)||!validTime(manualState.requestedAt))manualState=null;
+function saveManualState(){
+  try{sessionStorage.setItem(manualStorageKey,JSON.stringify(manualState));}catch(e){}
+}
+function renderManualState(){
+  if(!manualState)return;
+  const t=now(),state=manualState;
+  if(state.status==='pending'&&t>=state.requestedAt+30000){state.status='unconfirmed';saveManualState();}
+  if(stopManualWatch&&t>state.requestedAt+7*MIN){stopManualWatch();stopManualWatch=null;}
+  const seconds=Math.max(0,Math.ceil((Number(state.retryAt||0)-t)/1000));
+  const text='手動發送 '+fmt(state.requestedAt)+'：'+statusLabel(state.status)+
+    (state.at?' · 結果時間 '+fmt(state.at):'')+(seconds?' · '+seconds+' 秒後可再發送':'');
+  if($('manualResult').textContent!==text)$('manualResult').textContent=text;
+  const button=$('sendDiscordButton');
+  const disabled=state.status==='pending'||seconds>0;
+  const label=state.status==='pending'?'正在發送…':'🚀 發送到 Discord';
+  if(button.disabled!==disabled)button.disabled=disabled;
+  if(button.textContent!==label)button.textContent=label;
+}
+function watchManualReceipt(){
+  stopManualWatch?.();stopManualWatch=null;
+  const state=manualState;
+  if(!state)return;
+  renderManualState();
+  if(!['pending','unconfirmed'].includes(state.status)||now()-state.requestedAt>7*MIN)return;
+  const ref=root.child('notices/manual_live_'+state.id);
+  const onReceipt=snapshot=>{
+    const receipt=snapshot.val();
+    if(!receipt?.status||receipt.status==='sending'||manualState!==state)return;
+    Object.assign(state,receipt);saveManualState();
+    stopManualWatch?.();stopManualWatch=null;
+    renderManualState();showManualResult(receipt);
+  };
+  stopManualWatch=()=>ref.off('value',onReceipt);
+  ref.on('value',onReceipt,()=>{
+    if(manualState===state){state.status='unconfirmed';saveManualState();renderManualState();}
   });
 }
 function showManualResult(receipt){
   const status=receipt.status;
   if(status==='sent')return showGameToast('success','✅ 已發送到 Discord','王表已送至設定的 Discord 頻道。');
-  if(status==='HTTP_429'||status==='cooldown'){
+  if(status==='HTTP_429'||status==='cooldown'||status==='auto_priority'){
     const seconds=Math.max(1,Math.ceil((receipt.retryAt-now())/1000)||60);
-    const title=status==='HTTP_429'?'⚠️ Discord 或中繼站暫時限流':'⏳ 手動發送冷卻中';
+    const title=status==='HTTP_429'?'⚠️ Discord 或中繼站暫時限流':status==='auto_priority'?'⏳ 優先處理自動預警':'⏳ 手動發送冷卻中';
     return showGameToast('empty',title,'請約 '+seconds+' 秒後再按一次。');
   }
   if(status==='busy')return showGameToast('empty','⏳ GAS 正在處理其他通知','請稍候再按一次。');
@@ -735,30 +987,36 @@ function showManualResult(receipt){
   if(status==='unconfirmed'||status==='network_uncertain'){
     return showGameToast('empty','⚠️ 尚無法確認是否送達','請先查看 Discord 頻道或底部的通知歷史。');
   }
-  return showGameToast('error','❌ Discord 發送失敗','結果：'+status+'。可到下方通知歷史查看。');
+  return showGameToast('error','❌ Discord 發送失敗','結果：'+statusLabel(status)+'。可到下方通知歷史查看。');
 }
+let preparingManual=false;
 window.sendToDiscord=async()=>{
   const button=$('sendDiscordButton');
-  if(button.disabled)return;
+  if(button.disabled||preparingManual)return;
   if(!canEdit())return showGameToast('error','❌ 訪客編輯尚未就緒','請確認王表已連上資料庫。');
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[-\w]+\/exec$/.test(MANUAL_SEND_URL)){
     return showGameToast('error','❌ 即時發送尚未設定','請管理員在網頁設定正式 GAS 網頁應用程式網址。');
   }
-  if(!confirm('將目前時間表立即送到 Discord？不標記身分組。'))return;
-  const label=button.textContent;
-  button.disabled=true;
-  button.textContent='正在發送…';
-  say('正在送出 Discord 時間表…');
+  const prompt=['unconfirmed','network_uncertain'].includes(manualState?.status)
+    ?'前一筆尚未確認送達。請先查看 Discord 頻道。確定要另發一筆時間表？':'將目前時間表立即送到 Discord？不標記身分組。';
+  if(!confirm(prompt))return;
+  preparingManual=true;
   try{
     const user=auth.currentUser;
     const idToken=await user.getIdToken();
     const id=root.push().key;
-    showManualResult(await requestManualSend(user,idToken,id));
+    manualState={id,requestedAt:Math.floor(now()),status:'pending'};
+    saveManualState();watchManualReceipt();
+    // 透過 Firebase 收據確認，跨網域回應不可讀時仍能收到晚到的發送結果。
+    fetch(MANUAL_SEND_URL,{
+      method:'POST',mode:'no-cors',credentials:'omit',
+      headers:{'Content-Type':'text/plain;charset=UTF-8'},
+      body:JSON.stringify({action:'sendManualNow',uid:user.uid,idToken,id})
+    }).catch(()=>{});
   }catch(e){
     showGameToast('error','❌ 無法發送時間表','請重新整理王表，確認連線後再試。');
   }finally{
-    button.disabled=false;
-    button.textContent=label;
+    preparingManual=false;
   }
 };
 
