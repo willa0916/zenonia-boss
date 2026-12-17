@@ -918,7 +918,7 @@ function showGameToast(type,title,body){
 window.copyGameText=async()=>{
   const t=now();const list=getSortedList().filter(b=>b.type!=='fixed'&&b.nextSpawn>t&&b.nextSpawn<=t+3600000);
   if(!list.length)return showGameToast('empty','⚠️ 未來 1 小時內沒有野王','目前沒有符合範圍的 BOSS 排程可複製。');
-  const text='［稍後Boss］'+list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');
+  const text=list.map(b=>fmt(b.nextSpawn,true)+'-Lv'+(b.name.match(/\((\d+)\)/)?.[1]||b.name)+(b.name.includes('鏡像')?'m':'')).join(' // ');
   try{await navigator.clipboard.writeText(text);showGameToast('success','✅ 已複製 '+list.length+' 隻 BOSS 排程',text);}
   catch(e){showGameToast('error','❌ 複製失敗','請確認瀏覽器允許剪貼簿存取。未能成功複製，排程如下：\n'+text);}
 };
